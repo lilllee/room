@@ -1,3 +1,4 @@
+using Workshop.Audio;
 using System.Collections;
 using UnityEngine;
 
@@ -11,8 +12,9 @@ namespace Workshop.Puzzles
         /// <summary>One renderer per symbol, indexed like <see cref="Symbols.All"/>.</summary>
         public Renderer[] symbolLamps = new Renderer[0];
         public Color glow = new(1.6f, 1.15f, 0.55f);
-        public float interval = 1.2f;
-        public float litTime = 0.9f;
+        /// <summary>Two bars of the tune per symbol (tools/gen_audio.py: 160 BPM, 4/4).</summary>
+        public float interval = 3f;
+        public float litTime = 2.4f;
 
         MaterialPropertyBlock block;
         Coroutine playing;
@@ -24,6 +26,7 @@ namespace Workshop.Puzzles
             if (playing != null)
                 StopCoroutine(playing);
             playing = StartCoroutine(PlayRoutine());
+            AudioService.PlayMusicBox();
         }
 
         IEnumerator PlayRoutine()

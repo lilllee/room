@@ -1,3 +1,4 @@
+using Workshop.Audio;
 using UnityEngine;
 using UnityEngine.Localization;
 using Workshop.Content;
@@ -41,6 +42,7 @@ namespace Workshop.Puzzles
             if (logic.IsSolved)
                 return;
             step();
+            AudioService.Play(Sfx.ClockTick);
             UpdateHands();
             if (logic.IsSolved)
             {

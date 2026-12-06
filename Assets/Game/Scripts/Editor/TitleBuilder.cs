@@ -29,6 +29,8 @@ namespace Workshop.EditorTools
             cam.backgroundColor = Color.black;
             cam.gameObject.AddComponent<UniversalAdditionalCameraData>().renderPostProcessing = false;
 
+            new GameObject("Audio").AddComponent<Workshop.Audio.AudioService>().library = AudioBuilder.Build();
+
             var ui = new GameObject("TitleUI");
             var document = ui.AddComponent<UIDocument>();
             document.panelSettings = UiAssets.Panel();

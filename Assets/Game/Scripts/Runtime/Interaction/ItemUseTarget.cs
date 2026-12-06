@@ -1,3 +1,4 @@
+using Workshop.Audio;
 using UnityEngine.Events;
 using UnityEngine.Localization;
 
@@ -14,6 +15,8 @@ namespace Workshop.Interaction
         public LocalizedString lockedText = new();
         public LocalizedString successText = new();
         public UnityEvent onSuccess = new();
+        /// <summary>The sound of the item going in: a key turning, a crank seating, a lens raised.</summary>
+        public Sfx successSound = Sfx.Unlock;
 
         public bool IsSolved => State.HasFlag(successFlag);
 
@@ -33,6 +36,7 @@ namespace Workshop.Interaction
 
             if (selected == null)
             {
+                AudioService.Play(Sfx.Examine);
                 Say(lockedText.IsEmpty ? description : lockedText);
                 return;
             }
@@ -45,6 +49,7 @@ namespace Workshop.Interaction
                 return;
             }
 
+            AudioService.Play(successSound);
             if (consumeOnSuccess)
                 inventory.Remove(selected);
             State.SetFlag(successFlag);

@@ -1,3 +1,4 @@
+using Workshop.Audio;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Localization;
@@ -31,6 +32,7 @@ namespace Workshop.Puzzles
 
         public void Press(SequenceButton button)
         {
+            AudioService.Play(Sfx.BookPush);
             if (State.HasFlag(puzzle.solvedFlag))
             {
                 GameSession.Current.Say(button.description);

@@ -1,3 +1,4 @@
+using Workshop.Audio;
 using Workshop.Content;
 
 namespace Workshop.Interaction
@@ -18,6 +19,7 @@ namespace Workshop.Interaction
         {
             if (!State.Inventory.Add(item.id))
                 return;
+            AudioService.Play(Sfx.Pickup);
             State.SetFlag(GotFlag(item.id));
             Say(item.IsNote ? item.displayName : item.description);
             gameObject.SetActive(false);

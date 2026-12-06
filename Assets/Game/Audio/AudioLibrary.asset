@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ca393da43488c482a8109a7f6e25b448, type: 3}
+  m_Name: AudioLibrary
+  m_EditorClassIdentifier: Workshop.Runtime::Workshop.Audio.AudioLibrary
+  effects:
+  - {fileID: 8300000, guid: 1b0a7359be37a4c58886f6a5d4396572, type: 3}
+  - {fileID: 8300000, guid: 7a67870bc264e4a8cb76658667a7090b, type: 3}
+  - {fileID: 8300000, guid: a79e43af76e3449d6852f9efd6039df3, type: 3}
+  - {fileID: 8300000, guid: 61e3c5301bc87407cadcb4f43fd471b9, type: 3}
+  - {fileID: 8300000, guid: 2fbf09bc33776425fb2b9ea6fbe11194, type: 3}
+  - {fileID: 8300000, guid: aa4d7df8b8d5347a8b3250e6be525143, type: 3}
+  - {fileID: 8300000, guid: 30b20029e599748968b8c9210cbd9570, type: 3}
+  - {fileID: 8300000, guid: b43d91607fa0a4ef599adeaf96feb615, type: 3}
+  - {fileID: 8300000, guid: 8eb68be20e13b459185a6a810e19f2ad, type: 3}
+  - {fileID: 8300000, guid: 231b878cb948147f9bc6a5e198494237, type: 3}
+  - {fileID: 8300000, guid: 64dfba10e88414b34b7fba3290417e9d, type: 3}
+  - {fileID: 8300000, guid: c9faf89a191b54aee8442daa6a073ade, type: 3}
+  - {fileID: 8300000, guid: 37a929e8011444bdb851e82fc602deb7, type: 3}
+  musicBox: {fileID: 8300000, guid: 026b973f3113b4ace97f5ae48996c976, type: 3}
+  ambience: {fileID: 8300000, guid: 96a0223ebb95c46f481b53f0c48327ee, type: 3}

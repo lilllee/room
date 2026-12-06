@@ -1,3 +1,4 @@
+using Workshop.Audio;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Localization;
@@ -36,6 +37,7 @@ namespace Workshop.Puzzles
         public void Cycle(int dial)
         {
             logic.Cycle(dial);
+            AudioService.Play(Sfx.DialTurn);
             UpdateDials();
         }
 

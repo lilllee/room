@@ -10,6 +10,7 @@ using UnityEngine.Rendering.Universal;
 using Workshop.Content;
 using Workshop.Interaction;
 using Workshop.Puzzles;
+using Workshop.Audio;
 using Workshop.UI;
 using UnityEngine.UIElements;
 using Workshop.View;
@@ -180,6 +181,13 @@ namespace Workshop.EditorTools
                 motion.openEuler = euler;
             }
 
+            static void Sound(GameObject owner, string flag, Sfx sound)
+            {
+                var flagSound = owner.AddComponent<FlagSound>();
+                flagSound.flag = flag;
+                flagSound.sound = sound;
+            }
+
             static PuzzleDef Puzzle(string id) =>
                 AssetDatabase.LoadAssetAtPath<PuzzleDef>($"{ContentBuilder.Folder}/Puzzles/{id}.asset");
 
@@ -197,6 +205,7 @@ namespace Workshop.EditorTools
                 lockTarget.lockedText = ContentBuilder.Text("obj.door");
                 lockTarget.successText = ContentBuilder.Text("obj.door_open");
                 Motion(door, Part(ArtOf(door), "Door"), "door_open", Vector3.zero, new Vector3(0, 100, 0));
+                Sound(door, "door_open", Sfx.DoorOpen);
 
                 var clock = Prop(north, "wall_clock", new Vector3(1.3f, 0, 0), art.WallClock);
                 Region(clock, "zoom_clock", "obj.clock", "p4_clock", "obj.clock_solved");
@@ -211,6 +220,7 @@ namespace Workshop.EditorTools
                 if (dial.hourHand != null) dial.hourHand.localRotation = Quaternion.Euler(0, 0, -(dial.startHour + dial.startMinute / 60f) * 30f);
                 if (dial.minuteHand != null) dial.minuteHand.localRotation = Quaternion.Euler(0, 0, -dial.startMinute * 6f);
                 Motion(clock, Part(ArtOf(clock), "PendulumDoor"), "p4_clock", Vector3.zero, new Vector3(0, 105, 0));
+                Sound(clock, "p4_clock", Sfx.Solve);
                 var crank = PickupProp(clock.transform, "crank", new Vector3(0.06f, 1.08f, -0.14f), art.Crank, new Vector3(0, 0, 90));
                 Reveal(clock, "p4_clock", crank, "crank");
 
@@ -247,6 +257,7 @@ namespace Workshop.EditorTools
                     button.owner = sequence;
                 }
                 Motion(shelf, Part(ArtOf(shelf), "Panel"), "p1_books", new Vector3(0, 0, 0.3f), Vector3.zero);
+                Sound(shelf, "p1_books", Sfx.Solve);
                 var key = PickupProp(shelf.transform, "small_key", new Vector3(0.47f, 0.11f, -0.2f), art.SmallKey, new Vector3(0, 30, 0));
                 Reveal(shelf, "p1_books", key, "small_key");
 
@@ -267,6 +278,7 @@ namespace Workshop.EditorTools
                     lockTarget.lockedText = ContentBuilder.Text("obj.drawer_locked");
                     lockTarget.successText = ContentBuilder.Text("obj.drawer_open");
                     Motion(bench, drawer, "p2_drawer", new Vector3(0, 0, -0.32f), Vector3.zero);
+                    Sound(bench, "p2_drawer", Sfx.DrawerOpen);
                     var magnifier = PickupProp(drawer, "magnifier", new Vector3(-0.12f, -0.055f, -0.02f), art.Magnifier, new Vector3(0, -20, 0));
                     var note2 = PickupProp(drawer, "note2", new Vector3(0.14f, -0.055f, 0.06f), art.Note, new Vector3(0, 12, 0));
                     Reveal(bench, "p2_drawer", magnifier, "magnifier");
@@ -284,6 +296,7 @@ namespace Workshop.EditorTools
                 var music = Add<ItemUseTarget>(box, "obj.musicbox");
                 music.requiredItem = "crank";
                 music.successFlag = "p5_musicbox";
+                music.successSound = Sfx.DialTurn;
                 music.repeatOnClick = true;
                 music.lockedText = ContentBuilder.Text("obj.musicbox");
                 music.successText = ContentBuilder.Text("obj.musicbox_play");
@@ -310,6 +323,8 @@ namespace Workshop.EditorTools
                     var target = Add<ItemUseTarget>(canvas.gameObject, "obj.painting");
                     target.requiredItem = "magnifier";
                     target.successFlag = "p3_painting";
+                    target.successSound = Sfx.Examine;
+                    Sound(painting, "p3_painting", Sfx.Solve);
                     target.lockedText = ContentBuilder.Text("obj.painting");
                     target.successText = ContentBuilder.Text("obj.painting_read");
                 }
@@ -336,6 +351,7 @@ namespace Workshop.EditorTools
                 if (handle != null)
                     Add<CodeHandle>(handle.gameObject, "obj.safe").owner = codeLock;
                 Motion(safe, Part(ArtOf(safe), "Door"), "p6_safe", Vector3.zero, new Vector3(0, 105, 0));
+                Sound(safe, "p6_safe", Sfx.SafeOpen);
                 var doorKey = PickupProp(safe.transform, "door_key", new Vector3(-0.08f, 0.045f, -0.3f), art.DoorKey, new Vector3(0, 35, 0));
                 var note4 = PickupProp(safe.transform, "note4", new Vector3(0.12f, 0.042f, -0.24f), art.Note, new Vector3(0, -10, 0));
                 Reveal(safe, "p6_safe", doorKey, "door_key");
@@ -445,6 +461,7 @@ namespace Workshop.EditorTools
                 volume.isGlobal = true;
                 volume.sharedProfile = RenderSetup.Profile();
 
+                new GameObject("Audio").AddComponent<AudioService>().library = AudioBuilder.Build();
                 var session = new GameObject("Session").AddComponent<GameSession>();
                 session.Room = AssetDatabase.LoadAssetAtPath<RoomDef>(ContentBuilder.Room01Path);
 

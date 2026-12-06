@@ -1,25 +1,20 @@
 using System;
 using System.IO;
 using UnityEngine;
-using UnityEngine.Audio;
 using UnityEngine.Localization.Settings;
 using Workshop.Core;
 
 namespace Workshop.Settings
 {
-    /// <summary>The player's settings: loaded once at startup, applied immediately on change, saved on every change.</summary>
+    /// <summary>
+    /// The player's settings: loaded once at startup, applied immediately on change, saved on every change.
+    /// Volumes are applied by AudioService, which listens to <see cref="Applied"/>.
+    /// </summary>
     public static class SettingsService
     {
-        public const string MasterParam = "MasterVolume";
-        public const string SfxParam = "SfxVolume";
-        public const string MusicParam = "MusicVolume";
-
         public static string PathOverride;
 
         static SettingsData current;
-
-        /// <summary>Set by the audio service once its mixer exists; volumes apply to it.</summary>
-        public static AudioMixer Mixer { get; set; }
 
         public static SettingsData Current => current ??= Load();
 
@@ -43,20 +38,10 @@ namespace Workshop.Settings
         {
             current = settings;
             ApplyScreen(settings);
-            ApplyVolumes(settings);
             ApplyLocale(settings.locale);
             if (save)
                 File().Save(settings);
             Applied?.Invoke(settings);
-        }
-
-        public static void ApplyVolumes(SettingsData settings)
-        {
-            if (Mixer == null)
-                return;
-            Mixer.SetFloat(MasterParam, AudioMath.LinearToDb(settings.master));
-            Mixer.SetFloat(SfxParam, AudioMath.LinearToDb(settings.sfx));
-            Mixer.SetFloat(MusicParam, AudioMath.LinearToDb(settings.music));
         }
 
         static void ApplyScreen(SettingsData settings)

@@ -77,6 +77,7 @@ namespace Workshop.UI
             if (views.Current != null)
                 OnViewChanged(views.Current);
 
+            UiSounds.Attach(root);
             LocalizationSettings.SelectedLocaleChanged += OnLocaleChanged;
             ApplyStaticText();
 

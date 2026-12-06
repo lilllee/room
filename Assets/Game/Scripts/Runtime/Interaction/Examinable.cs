@@ -1,3 +1,4 @@
+using Workshop.Audio;
 using UnityEngine.Localization;
 
 namespace Workshop.Interaction
@@ -11,7 +12,10 @@ namespace Workshop.Interaction
         public string changedWhen;
         public LocalizedString changedDescription = new();
 
-        public override void Click() =>
+        public override void Click()
+        {
+            AudioService.Play(Sfx.Examine);
             Say(!string.IsNullOrEmpty(changedWhen) && State.HasFlag(changedWhen) ? changedDescription : description);
+        }
     }
 }

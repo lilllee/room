@@ -44,6 +44,7 @@ namespace Workshop.UI
             root.Q<Button>("settings-button").clicked += () => settings.Open();
             root.Q<Button>("quit").clicked += Application.Quit;
 
+            UiSounds.Attach(root);
             LocalizationSettings.SelectedLocaleChanged += OnLocaleChanged;
             ApplyText();
 
