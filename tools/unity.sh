@@ -30,8 +30,14 @@ case "$cmd" in
     fi
     summary=$(grep -m1 -o '<test-run[^>]*>' "$results")
     attr() { printf '%s' "$summary" | sed -n "s/.* $1=\"\([^\"]*\)\".*/\1/p"; }
-    grep -B1 -A6 'result="Failed"' "$results" | grep -E '<test-case|<message>' \
-      | sed -E 's/.*fullname="([^"]*)".*/FAILED: \1/; s/.*<message><!\[CDATA\[(.*)/  \1/' | head -40
+    python3 - "$results" <<'PY'
+import sys, xml.etree.ElementTree as ET
+for case in ET.parse(sys.argv[1]).iter("test-case"):
+    if case.get("result") == "Failed":
+        message = case.findtext("failure/message") or ""
+        print("FAILED:", case.get("fullname"))
+        print("  " + message.strip().splitlines()[0][:300] if message.strip() else "")
+PY
     echo "Passed: $(attr passed) Failed: $(attr failed) Skipped: $(attr skipped) Total: $(attr total)"
     [ "$(attr failed)" = "0" ] && [ "$rc" -eq 0 ]
     ;;
