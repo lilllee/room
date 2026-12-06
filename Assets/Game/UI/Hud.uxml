@@ -50,6 +50,7 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
+        <ui:VisualElement name="overlays" class="screen" picking-mode="Ignore" />
         <ui:VisualElement name="fader" class="fader" picking-mode="Ignore" />
     </ui:VisualElement>
 </ui:UXML>

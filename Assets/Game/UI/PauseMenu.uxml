@@ -1,0 +1,11 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="project://database/Assets/Game/UI/Theme.uss" />
+    <ui:VisualElement name="pause" class="modal menu-modal">
+        <ui:VisualElement class="menu-column">
+            <ui:Label name="pause-title" class="menu-heading" />
+            <ui:Button name="pause-resume" class="menu-button" />
+            <ui:Button name="pause-settings" class="menu-button" />
+            <ui:Button name="pause-title-button" class="menu-button" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

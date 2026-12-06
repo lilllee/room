@@ -1,0 +1,12 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="project://database/Assets/Game/UI/Theme.uss" />
+    <ui:VisualElement name="confirm" class="modal">
+        <ui:VisualElement class="card confirm-card">
+            <ui:Label name="confirm-text" class="card-body" />
+            <ui:VisualElement class="card-actions">
+                <ui:Button name="confirm-no" class="text-button" />
+                <ui:Button name="confirm-yes" class="text-button" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

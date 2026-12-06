@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Localization;
@@ -15,6 +17,8 @@ namespace Workshop.UI
     public sealed class HudView : MonoBehaviour
     {
         public ViewController views;
+        public VisualTreeAsset pauseTree;
+        public VisualTreeAsset settingsTree;
 
         VisualElement root;
         Button left, right, back;
@@ -22,16 +26,21 @@ namespace Workshop.UI
         MessageView message;
         ItemViewerView viewer;
         HintPanelView hints;
+        PauseMenuView pause;
+        SettingsView settings;
         GameSession session;
+        readonly List<Func<bool>> overlays = new();
 
         public UiBlocker Blocker { get; private set; }
 
-        /// <summary>Other overlays (the pause menu) report themselves here.</summary>
-        public Func<bool> ExtraModalOpen = () => false;
+        public VisualElement Overlays => root.Q("overlays");
+        public ScreenFader Fader { get; private set; }
 
-        public bool ModalOpen => viewer.IsOpen || hints.IsOpen || ExtraModalOpen();
+        public bool ModalOpen =>
+            viewer.IsOpen || hints.IsOpen || pause.IsOpen || settings.IsOpen || overlays.Any(open => open());
 
-        public event Action MenuRequested;
+        /// <summary>Other overlays (the ending) report whether they are open, so the world ignores clicks.</summary>
+        public void RegisterOverlay(Func<bool> isOpen) => overlays.Add(isOpen);
 
         void Start()
         {
@@ -44,7 +53,7 @@ namespace Workshop.UI
             left.clicked += () => { if (!ModalOpen) views.TurnLeft(); };
             right.clicked += () => { if (!ModalOpen) views.TurnRight(); };
             back.clicked += () => { if (!ModalOpen) views.Back(); };
-            root.Q<Button>("menu").clicked += () => MenuRequested?.Invoke();
+            root.Q<Button>("menu").clicked += () => { if (!ModalOpen) OpenPause(); };
 
             message = new MessageView(root.Q<Label>("message"));
             viewer = new ItemViewerView(root);
@@ -52,7 +61,12 @@ namespace Workshop.UI
             inventory = new InventoryBarView(root.Q("slots"), session.State, session.Room, viewer.Open);
             root.Q<Button>("hint").clicked += () => { if (!ModalOpen) hints.Open(); };
 
-            views.Fader = new ScreenFader(root.Q("fader"));
+            // Settings is added after pause so it draws above it; opening it swaps the pause menu out.
+            pause = new PauseMenuView(Overlays, pauseTree, OpenSettingsFromPause, () => StartCoroutine(SceneFlow.ToTitle(Fader)));
+            settings = new SettingsView(Overlays, settingsTree);
+
+            Fader = new ScreenFader(root.Q("fader"));
+            views.Fader = Fader;
             Blocker = new UiBlocker(root.panel, () => ModalOpen);
             InteractionController.PointerBlocked = Blocker.IsBlocked;
 
@@ -65,6 +79,13 @@ namespace Workshop.UI
 
             LocalizationSettings.SelectedLocaleChanged += OnLocaleChanged;
             ApplyStaticText();
+
+            if (SceneFlow.ArrivingFromBlack)
+            {
+                SceneFlow.ConsumeArrival();
+                root.Q("fader").style.opacity = 1f;
+                StartCoroutine(Fader.FadeIn(0.8f));
+            }
         }
 
         void OnDestroy()
@@ -89,7 +110,41 @@ namespace Workshop.UI
             // says something new hides the old line first and then shows its own.
             if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
                 OnPointerPressed();
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+                OnEscape();
             message.Tick();
+        }
+
+        /// <summary>Escape closes the innermost card, then the pause menu; with nothing open it pauses.</summary>
+        void OnEscape()
+        {
+            if (overlays.Any(open => open())) return;
+            if (settings.IsOpen) settings.Close();
+            else if (CloseTopModal()) { }
+            else if (pause.IsOpen) pause.Close();
+            else OpenPause();
+        }
+
+        void OpenSettingsFromPause()
+        {
+            pause.Close();
+            settings.Open(closed: pause.Open);
+        }
+
+        public void OpenPause()
+        {
+            CloseTopModal();
+            pause.Open();
+        }
+
+        /// <summary>Closes every card and menu, e.g. when the ending takes over the screen.</summary>
+        public void CloseAll()
+        {
+            viewer.Close();
+            hints.Close();
+            pause.Close();
+            settings.Close();
+            pause.Close();
         }
 
         /// <summary>A press anywhere dismisses the current message.</summary>
@@ -122,6 +177,8 @@ namespace Workshop.UI
             Localized.Bind(root.Q<Button>("hint-close"), "ui.close");
             Localized.Bind(root.Q<Button>("viewer-close"), "ui.close");
             hints.Refresh();
+            pause.ApplyText();
+            settings.ApplyText();
         }
     }
 }

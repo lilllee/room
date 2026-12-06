@@ -4,6 +4,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
+using Workshop.UI;
 
 namespace Workshop.Tests
 {
@@ -47,8 +48,31 @@ namespace Workshop.Tests
             Click(Root.Q<Button>("hint-more"));
             Click(Root.Q<Button>("hint-more"));
             yield return Shot(dir, "hud_hint", uiTarget);
+            Click(Root.Q<Button>("hint-close"));
+
+            Hud.OpenPause();
+            yield return Shot(dir, "menu_pause", uiTarget);
+            Click(Root.Q<Button>("pause-settings"));
+            yield return Shot(dir, "menu_settings", uiTarget);
+            Hud.CloseAll();
+
+            var ending = Object.FindFirstObjectByType<EndingView>();
+            ending.doorSeconds = 0.1f;
+            ending.whiteSeconds = 0.3f;
+            ending.lineSeconds = 0.2f;
+            Session.State.RevealHint("p1");
+            Session.State.SetFlag(Session.Room.escapeFlag);
+            yield return new WaitForSeconds(2.5f);
+            yield return Shot(dir, "menu_ending", uiTarget);
 
             panel.targetTexture = null;
+
+            yield return LoadScene(TitleScene);
+            yield return Frames(3);
+            var titlePanel = Object.FindFirstObjectByType<TitleView>().GetComponent<UIDocument>().panelSettings;
+            titlePanel.targetTexture = uiTarget;
+            yield return Shot(dir, "menu_title", uiTarget);
+            titlePanel.targetTexture = null;
         }
 
         IEnumerator Shot(string dir, string name, RenderTexture ui)

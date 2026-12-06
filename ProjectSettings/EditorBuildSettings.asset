@@ -4,7 +4,13 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Game/Scenes/Title.unity
+    guid: b833faa95b76644ba8a30235aa2270fc
+  - enabled: 1
+    path: Assets/Game/Scenes/Room01.unity
+    guid: d8a2122b66d0e4bdb9223219546629cb
   m_configObjects:
     com.unity.addressableassets: {fileID: 11400000, guid: d010ab33bc2e440929b2cfd48547504a, type: 2}
     com.unity.localization.settings: {fileID: 11400000, guid: bdd33ce43b59f4c07abd00e0cf2fbce7, type: 2}

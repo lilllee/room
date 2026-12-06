@@ -1,0 +1,17 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="project://database/Assets/Game/UI/Theme.uss" />
+    <ui:VisualElement name="title-screen" class="screen title-screen">
+        <ui:VisualElement class="title-block">
+            <ui:Label name="game-title" class="game-title" />
+            <ui:VisualElement class="title-rule" />
+            <ui:VisualElement class="menu-column title-menu">
+                <ui:Button name="continue" class="menu-button" />
+                <ui:Button name="new-game" class="menu-button" />
+                <ui:Button name="settings-button" class="menu-button" />
+                <ui:Button name="quit" class="menu-button" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="overlays" class="screen" picking-mode="Ignore" />
+        <ui:VisualElement name="fader" class="fader" picking-mode="Ignore" />
+    </ui:VisualElement>
+</ui:UXML>

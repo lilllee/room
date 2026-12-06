@@ -12,6 +12,11 @@ namespace Workshop.EditorTools
         const string ThemePath = Folder + "/Runtime.tss";
         const string PanelPath = Folder + "/PanelSettings.asset";
         public const string HudPath = Folder + "/Hud.uxml";
+        public const string PausePath = Folder + "/PauseMenu.uxml";
+        public const string SettingsPath = Folder + "/Settings.uxml";
+        public const string ConfirmPath = Folder + "/Confirm.uxml";
+        public const string EndingPath = Folder + "/Ending.uxml";
+        public const string TitlePath = Folder + "/Title.uxml";
 
         public static PanelSettings Panel()
         {

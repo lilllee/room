@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="project://database/Assets/Game/UI/Theme.uss" />
+    <ui:VisualElement name="ending" class="ending">
+        <ui:VisualElement class="ending-lines" picking-mode="Ignore">
+            <ui:Label name="ending-1" class="ending-line" picking-mode="Ignore" />
+            <ui:Label name="ending-2" class="ending-line" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:Label name="ending-hints" class="ending-hints" picking-mode="Ignore" />
+    </ui:VisualElement>
+</ui:UXML>

@@ -6,6 +6,7 @@ using UnityEngine.Localization.Settings;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
+using Workshop.Settings;
 using Workshop.UI;
 using Workshop.View;
 
@@ -15,12 +16,14 @@ namespace Workshop.Tests
     public abstract class RoomSceneFixture
     {
         protected const string RoomScene = "Assets/Game/Scenes/Room01.unity";
+        protected const string TitleScene = "Assets/Game/Scenes/Title.unity";
 
         protected GameSession Session => GameSession.Current;
         protected HudView Hud { get; private set; }
         protected ViewController Views { get; private set; }
         protected VisualElement Root => Hud.GetComponent<UIDocument>().rootVisualElement;
         string saveDir;
+        protected string SavePath => GameSession.SavePathOverride;
 
         [UnitySetUp]
         public IEnumerator LoadRoom()
@@ -28,18 +31,26 @@ namespace Workshop.Tests
             saveDir = Path.Combine(Application.temporaryCachePath, "RoomSceneTests");
             if (Directory.Exists(saveDir)) Directory.Delete(saveDir, true);
             GameSession.SavePathOverride = Path.Combine(saveDir, "save.json");
+            SettingsService.PathOverride = Path.Combine(saveDir, "settings.json");
             yield return LocalizationSettings.InitializationOperation;
             LocalizationSettings.SelectedLocale = LocalizationSettings.AvailableLocales.GetLocale("ko");
             yield return LoadRoomScene(continueSave: false);
         }
 
+        protected static IEnumerator LoadScene(string path)
+        {
+#if UNITY_EDITOR
+            yield return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(
+                path, new LoadSceneParameters(LoadSceneMode.Single));
+#else
+            yield break;
+#endif
+        }
+
         protected IEnumerator LoadRoomScene(bool continueSave)
         {
             GameSession.PendingContinue = continueSave;
-#if UNITY_EDITOR
-            yield return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(
-                RoomScene, new LoadSceneParameters(LoadSceneMode.Single));
-#endif
+            yield return LoadScene(RoomScene);
             yield return null;
             yield return null;
             Hud = Object.FindFirstObjectByType<HudView>();
@@ -56,6 +67,7 @@ namespace Workshop.Tests
             if (room.IsValid() && room.isLoaded)
                 yield return SceneManager.UnloadSceneAsync(room);
             GameSession.SavePathOverride = null;
+            SettingsService.PathOverride = null;
             if (Directory.Exists(saveDir)) Directory.Delete(saveDir, true);
         }
 

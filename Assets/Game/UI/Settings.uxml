@@ -1,0 +1,37 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="project://database/Assets/Game/UI/Theme.uss" />
+    <ui:VisualElement name="settings" class="modal">
+        <ui:VisualElement class="card settings-card">
+            <ui:Label name="settings-title" class="card-title" />
+            <ui:VisualElement class="setting-row">
+                <ui:Label name="label-resolution" class="setting-label" />
+                <ui:DropdownField name="resolution" class="setting-control" />
+            </ui:VisualElement>
+            <ui:VisualElement class="setting-row">
+                <ui:Label name="label-fullscreen" class="setting-label" />
+                <ui:Toggle name="fullscreen" class="setting-control setting-toggle" />
+            </ui:VisualElement>
+            <ui:VisualElement class="setting-rule" />
+            <ui:VisualElement class="setting-row">
+                <ui:Label name="label-master" class="setting-label" />
+                <ui:Slider name="vol-master" low-value="0" high-value="1" class="setting-control" />
+            </ui:VisualElement>
+            <ui:VisualElement class="setting-row">
+                <ui:Label name="label-sfx" class="setting-label" />
+                <ui:Slider name="vol-sfx" low-value="0" high-value="1" class="setting-control" />
+            </ui:VisualElement>
+            <ui:VisualElement class="setting-row">
+                <ui:Label name="label-music" class="setting-label" />
+                <ui:Slider name="vol-music" low-value="0" high-value="1" class="setting-control" />
+            </ui:VisualElement>
+            <ui:VisualElement class="setting-rule" />
+            <ui:VisualElement class="setting-row">
+                <ui:Label name="label-language" class="setting-label" />
+                <ui:DropdownField name="language" class="setting-control" />
+            </ui:VisualElement>
+            <ui:VisualElement class="card-actions">
+                <ui:Button name="settings-close" class="text-button" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

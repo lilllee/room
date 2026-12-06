@@ -459,7 +459,11 @@ namespace Workshop.EditorTools
                 var document = hudObject.AddComponent<UIDocument>();
                 document.panelSettings = UiAssets.Panel();
                 document.visualTreeAsset = UiAssets.Tree(UiAssets.HudPath);
-                hudObject.AddComponent<HudView>().views = viewController;
+                var hud = hudObject.AddComponent<HudView>();
+                hud.views = viewController;
+                hud.pauseTree = UiAssets.Tree(UiAssets.PausePath);
+                hud.settingsTree = UiAssets.Tree(UiAssets.SettingsPath);
+                hudObject.AddComponent<EndingView>().tree = UiAssets.Tree(UiAssets.EndingPath);
             }
         }
     }
