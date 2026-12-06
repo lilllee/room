@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Batch-mode wrapper for the Unity editor.
 #   tools/unity.sh test <EditMode|PlayMode> [filter]
-#   tools/unity.sh run <Namespace.Class.Method>
-#   tools/unity.sh build <mac|win>
+#   tools/unity.sh run <Namespace.Class.Method> [extra editor args]
+#   tools/unity.sh build <mac|win>      builds, then checks the player with tools/smoke_player.sh
 set -uo pipefail
 
 UNITY="${UNITY:-/Applications/Unity/Hub/Editor/6000.6.12f1/Unity.app/Contents/MacOS/Unity}"
@@ -42,9 +42,9 @@ PY
     [ "$(attr failed)" = "0" ] && [ "$rc" -eq 0 ]
     ;;
   run)
-    method="${1:?method}"
+    method="${1:?method}"; shift
     log="$LOGS/run-${method##*.}.log"
-    "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod "$method" -logFile "$log"
+    "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod "$method" -logFile "$log" "$@"
     rc=$?
     if [ $rc -ne 0 ]; then
       echo "FAILED ($rc): $method"
@@ -56,11 +56,13 @@ PY
     ;;
   build)
     target="${1:?mac or win}"
+    # Start the editor on the target platform: Addressables resolve their paths from the active target.
     case "$target" in
-      mac) exec "$0" run Workshop.EditorTools.BuildScript.BuildMac ;;
-      win) exec "$0" run Workshop.EditorTools.BuildScript.BuildWindows ;;
+      mac) "$0" run Workshop.EditorTools.BuildScript.BuildMac -buildTarget OSXUniversal ;;
+      win) "$0" run Workshop.EditorTools.BuildScript.BuildWindows -buildTarget Win64 ;;
       *) echo "unknown target: $target"; exit 2 ;;
-    esac
+    esac || exit $?
+    exec "$ROOT/tools/smoke_player.sh" "$target"
     ;;
   *)
     echo "usage: tools/unity.sh test <EditMode|PlayMode> [filter] | run <Method> | build <mac|win>"

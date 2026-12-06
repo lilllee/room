@@ -1,5 +1,7 @@
+using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.AddressableAssets.Settings;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
@@ -16,9 +18,24 @@ namespace Workshop.EditorTools
 
         static void Build(BuildTarget target, string path)
         {
+            // Addressables (the localization tables) take their build and load paths from the active target, so a
+            // build made while another platform is active ships a catalog that points at the other platform's content.
+            var group = BuildPipeline.GetBuildTargetGroup(target);
+            if (EditorUserBuildSettings.activeBuildTarget != target && !EditorUserBuildSettings.SwitchActiveBuildTarget(group, target))
+            {
+                Debug.LogError($"[Build] could not switch the active build target to {target}");
+                EditorApplication.Exit(1);
+            }
+
             // Packages are pinned in Packages/manifest.json; reinstalling by name here could move them between builds.
             Pipeline.BuildAll();
             ConfigurePlayer();
+
+            // Start clean: files from an earlier build would otherwise stay inside the new one.
+            AddressableAssetSettings.CleanPlayerContent();
+            string output = target == BuildTarget.StandaloneOSX ? path : Path.GetDirectoryName(path);
+            if (Directory.Exists(output))
+                Directory.Delete(output, recursive: true);
 
             var options = new BuildPlayerOptions
             {
