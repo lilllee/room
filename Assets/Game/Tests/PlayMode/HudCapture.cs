@@ -15,7 +15,8 @@ namespace Workshop.Tests
     [Explicit, Category("Capture")]
     public class HudCapture : RoomSceneFixture
     {
-        const int W = 1920, H = 1080;
+        static readonly string[] Size = (System.Environment.GetEnvironmentVariable("WORKSHOP_CAPTURE_SIZE") ?? "1920x1080").Split('x');
+        static readonly int W = int.Parse(Size[0]), H = int.Parse(Size[1]);
 
         [UnityTest]
         public IEnumerator CaptureStates()
