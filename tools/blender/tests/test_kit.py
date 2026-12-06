@@ -57,6 +57,12 @@ def raw_object(name, mat_names, size=0.1):
     return obj
 
 
+def world_box(obj):
+    """(lo, hi) of the object's vertices in world space."""
+    pts = [obj.matrix_world @ v.co for v in obj.data.vertices]
+    return (Vector([min(p[i] for p in pts) for i in range(3)]), Vector([max(p[i] for p in pts) for i in range(3)]))
+
+
 def uv_span(obj, axis):
     """UV extent (u, v) over the faces whose normal points along +axis (0 = X, 1 = Y, 2 = Z)."""
     me = obj.data
@@ -348,6 +354,36 @@ class HelperTests(unittest.TestCase):
             path = kit.export("t_good", out_dir=out)
             self.assertEqual(path, os.path.join(out, "t_good.fbx"))
             self.assertGreater(os.path.getsize(path), 1000)
+
+    def test_export_leaves_the_scene_as_it_was(self):
+        build_good()
+        bpy.context.view_layer.update()
+        before = {o.name: o.matrix_world.copy() for o in bpy.data.objects}
+        with tempfile.TemporaryDirectory() as out:
+            kit.export("t_good", out_dir=out)
+        for o in bpy.data.objects:
+            self.assertTrue(all(abs(a - b) < 1e-6 for ra, rb in zip(o.matrix_world, before[o.name])
+                                for a, b in zip(ra, rb)), o.name)
+
+    def test_export_round_trip_keeps_every_part_child_in_place(self):
+        # The FBX holds the prop turned 180 degrees about Z (Unity reads Blender's -Y as its +Z front; the prop
+        # faces -Z), so x and y change sign; nothing else may move, in particular the Lid part's own meshes.
+        build_good()
+        bpy.context.view_layer.update()
+        want = {o.name: world_box(o) for o in bpy.data.objects if o.type == "MESH"}
+        self.assertIn("lid", want)
+        self.assertIs(bpy.data.objects["lid"].parent, bpy.data.objects["Lid"])
+        with tempfile.TemporaryDirectory() as out:
+            path = kit.export("t_good", out_dir=out)
+            kit.reset("t_import")
+            bpy.ops.import_scene.fbx(filepath=path)
+        bpy.context.view_layer.update()
+        got = {o.name: world_box(o) for o in bpy.data.objects if o.type == "MESH"}
+        self.assertEqual(sorted(want), sorted(got))
+        for name, (lo, hi) in want.items():
+            turned = (Vector((-hi.x, -hi.y, lo.z)), Vector((-lo.x, -lo.y, hi.z)))
+            for a, b in zip(turned, got[name]):
+                self.assertLess((a - b).length, 1e-4, f"{name}: expected {turned}, got {got[name]}")
 
 
 if __name__ == "__main__":

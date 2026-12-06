@@ -38,6 +38,7 @@ import os
 import bmesh
 import bpy
 import numpy as np
+from bpy_extras.io_utils import axis_conversion
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
@@ -843,9 +844,38 @@ def _triangulate_ngons(obj):
     bm.free()
 
 
+EXPORT_AXES = {"axis_forward": "Z", "axis_up": "Y"}
+TURN = Matrix.Rotation(math.pi, 4, "Z")
+
+
+def _export_matrices(r, objs):
+    """Set the local matrices the FBX exporter must see (export() restores the scene's afterwards).
+
+    Axes: forward +Z writes the nodes and meshes in the prop frame (Unity x, y, z = Blender x, z, y once Unity flips
+    X), but the header it implies (front axis sign -1) makes Unity turn the root 180 degrees about Y. The root is
+    exported turned 180 degrees about Z, which cancels that: the prefab root comes in unrotated.
+
+    Nesting: with bake_space_transform, io_scene_fbx writes an object D whose parent C is not the root as
+    G.C^-1.G^-1.C'.D.G^-1 instead of G.D.G^-1 (G the axis matrix, C the parent's true local, C' the parent's local
+    as exported), so every part's meshes and COL_ boxes would land off their part in Unity. Exporting
+    C'^-1.G.C.D in its place cancels the extra terms, at any depth (parents are set before their children)."""
+    axes = axis_conversion(to_forward=EXPORT_AXES["axis_forward"], to_up=EXPORT_AXES["axis_up"]).to_4x4()
+    local = {o: o.matrix_parent_inverse @ o.matrix_basis for o in objs}
+    r.matrix_basis = TURN @ r.matrix_basis
+    for o in objs:                      # _descendants lists a parent before its children
+        p = o.parent
+        if p is None or p is r:
+            continue
+        exported_parent = p.matrix_parent_inverse @ p.matrix_basis
+        o.matrix_basis = o.matrix_parent_inverse.inverted() @ exported_parent.inverted() @ axes @ local[p] @ local[o]
+    bpy.context.view_layer.update()
+
+
 def export(prop_id, out_dir=None):
     """Write the root and everything under it to <out_dir>/<prop_id>.fbx (default Assets/Game/Art/Models) with
-    the binding FBX settings from tools/blender/music_box.py. Ngons are triangulated first (tangent space)."""
+    the binding FBX settings from tools/blender/music_box.py. Ngons are triangulated first (tangent space). Unity
+    imports the result in the prop frame with every part at its pivot (see _export_matrices); the scene is left as
+    it was."""
     out_dir = out_dir or MODELS_DIR
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, prop_id + ".fbx")
@@ -855,13 +885,19 @@ def export(prop_id, out_dir=None):
         if o.type == "MESH":
             _apply_modifiers(o)
             _triangulate_ngons(o)
-    # Forward +Z keeps Blender's front (-Y) at Unity's -Z, and +X on the right, after Unity flips X.
-    with bpy.context.temp_override(selected_objects=objs, active_object=r), \
-            contextlib.redirect_stdout(io.StringIO()):
-        bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"MESH", "EMPTY"},
-                                 apply_scale_options="FBX_SCALE_ALL", axis_forward="Z", axis_up="Y",
-                                 bake_space_transform=True, use_mesh_modifiers=True, mesh_smooth_type="FACE",
-                                 use_tspace=True, add_leaf_bones=False, bake_anim=False)
+    saved = {o: o.matrix_basis.copy() for o in objs}
+    try:
+        _export_matrices(r, objs)
+        with bpy.context.temp_override(selected_objects=objs, active_object=r), \
+                contextlib.redirect_stdout(io.StringIO()):
+            bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"MESH", "EMPTY"},
+                                     apply_scale_options="FBX_SCALE_ALL", bake_space_transform=True,
+                                     use_mesh_modifiers=True, mesh_smooth_type="FACE", use_tspace=True,
+                                     add_leaf_bones=False, bake_anim=False, **EXPORT_AXES)
+    finally:
+        for o, m in saved.items():
+            o.matrix_basis = m
+        bpy.context.view_layer.update()
     return path
 
 
