@@ -68,6 +68,8 @@ namespace Workshop.Tests
             Assert.IsNotNull(mat.GetTexture("_BumpMap"));
             Assert.IsTrue(mat.IsKeywordEnabled("_NORMALMAP"));
             Assert.AreEqual(Vector2.one, mat.GetTextureScale("_BaseMap"));
+            Assert.AreEqual(Color.white, mat.GetColor("_BaseColor"), "baked albedo carries the colour, no tint");
+            Assert.AreEqual(1f, mat.GetFloat("_Smoothness"), 1e-4f);
         }
 
         [Test]
@@ -78,6 +80,21 @@ namespace Workshop.Tests
             Assert.IsNull(mat.GetTexture("_BaseMap"));
             Assert.IsNull(mat.GetTexture("_BumpMap"));
             Assert.IsFalse(mat.IsKeywordEnabled("_NORMALMAP"));
+            Assert.AreEqual(0.5f, mat.GetColor("_BaseColor").r, 1e-4f, "table colour until the bake exists");
+            Assert.AreEqual(0.55f, mat.GetFloat("_Smoothness"), 1e-4f);
+            Assert.AreEqual(0f, mat.GetFloat("_SmoothnessTextureChannel"));
+        }
+
+        [Test]
+        public void Apply_EmissionMap_FollowsTheTableField()
+        {
+            var lit = Row("symbol_star").Replace("\"texture\":\"\"", "\"texture\":\"symbol_star\"")
+                .Replace("\"cutout\":false", "\"cutout\":true,\"emission_map\":true");
+            var engraved = Row("symbol_engraved_star").Replace("\"texture\":\"\"", "\"texture\":\"symbol_star\"");
+            WriteTable(lit, engraved);
+            MaterialKit.Apply(TablePath, KitDir, MatDir);
+            Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/symbol_star.mat").GetTexture("_EmissionMap"));
+            Assert.IsNull(AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/symbol_engraved_star.mat").GetTexture("_EmissionMap"));
         }
 
         [Test]

@@ -35,6 +35,8 @@ namespace Workshop.EditorTools
             /// <summary>Clue texture in Art/Textures (without .png), or empty.</summary>
             public string texture;
             public bool cutout;
+            /// <summary>True: the clue texture is also the emission map, so a lit symbol glows in its own outline.</summary>
+            public bool emission_map;
             /// <summary>Kit normal map shared by an entry without maps (kit/&lt;normal&gt;_normal.png), or empty.</summary>
             public string normal;
         }
@@ -72,7 +74,8 @@ namespace Workshop.EditorTools
                 mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
 
             var rgb = e.color;
-            mat.SetColor("_BaseColor", new Color(rgb[0], rgb[1], rgb[2], e.transparent ? TransparentAlpha : 1f));
+            float alpha = e.transparent ? TransparentAlpha : 1f;
+            mat.SetColor("_BaseColor", new Color(rgb[0], rgb[1], rgb[2], alpha));
             mat.SetFloat("_Metallic", e.metallic);
             mat.SetTexture("_MetallicGlossMap", null);
             mat.SetFloat("_Smoothness", e.smoothness);
@@ -85,6 +88,7 @@ namespace Workshop.EditorTools
             if (albedo != null)
             {
                 mat.SetTexture("_BaseMap", albedo);
+                mat.SetColor("_BaseColor", new Color(1f, 1f, 1f, alpha)); // the baked albedo already carries the colour
                 mat.SetFloat("_SmoothnessTextureChannel", 1f);
                 mat.SetFloat("_Smoothness", 1f); // URP multiplies albedo alpha by this; the bake carries the table value.
             }
@@ -92,7 +96,7 @@ namespace Workshop.EditorTools
             {
                 var clue = ArtKit.Tex(e.texture);
                 mat.SetTexture("_BaseMap", clue);
-                if (HasEmissionMap(e))
+                if (e.emission_map)
                     mat.SetTexture("_EmissionMap", clue);
             }
 
@@ -114,10 +118,6 @@ namespace Workshop.EditorTools
                 AssetDatabase.CreateAsset(mat, path);
             EditorUtility.SetDirty(mat);
         }
-
-        /// <summary>A lit clue texture keeps its shape as the emission map, so hover glows in the symbol's outline.</summary>
-        static bool HasEmissionMap(Entry e) =>
-            e.emission.Any(v => v != 0f) || (e.name.StartsWith("symbol_") && !e.name.StartsWith("symbol_engraved_"));
 
         static void SetCutout(Material mat, bool cutout)
         {

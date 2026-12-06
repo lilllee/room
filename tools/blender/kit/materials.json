@@ -11,6 +11,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -24,6 +25,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -37,6 +39,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -50,6 +53,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -63,6 +67,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -76,6 +81,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -89,6 +95,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -102,6 +109,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -115,6 +123,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -128,6 +137,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -141,6 +151,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -154,6 +165,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -167,6 +179,7 @@
    "transparent": true,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -180,6 +193,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -193,6 +207,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -206,6 +221,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -219,6 +235,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -232,6 +249,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -245,6 +263,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -258,6 +277,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -271,6 +291,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -284,6 +305,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -297,6 +319,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -310,6 +333,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -323,6 +347,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": "leather"
   },
   {
@@ -336,6 +361,7 @@
    "transparent": false,
    "texture": "painting",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -349,6 +375,7 @@
    "transparent": false,
    "texture": "painting_lens",
    "cutout": true,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -362,6 +389,7 @@
    "transparent": false,
    "texture": "clock_face",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -375,6 +403,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -388,6 +417,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -401,6 +431,7 @@
    "transparent": false,
    "texture": "",
    "cutout": false,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -414,6 +445,7 @@
    "transparent": false,
    "texture": "emblem_moon",
    "cutout": true,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -427,6 +459,7 @@
    "transparent": false,
    "texture": "emblem_sun",
    "cutout": true,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -440,6 +473,7 @@
    "transparent": false,
    "texture": "emblem_tree",
    "cutout": true,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -453,6 +487,7 @@
    "transparent": false,
    "texture": "emblem_wave",
    "cutout": true,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -466,6 +501,7 @@
    "transparent": false,
    "texture": "symbol_circle",
    "cutout": true,
+   "emission_map": true,
    "normal": ""
   },
   {
@@ -479,6 +515,7 @@
    "transparent": false,
    "texture": "symbol_circle",
    "cutout": true,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -492,6 +529,7 @@
    "transparent": false,
    "texture": "symbol_square",
    "cutout": true,
+   "emission_map": true,
    "normal": ""
   },
   {
@@ -505,6 +543,7 @@
    "transparent": false,
    "texture": "symbol_square",
    "cutout": true,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -518,6 +557,7 @@
    "transparent": false,
    "texture": "symbol_star",
    "cutout": true,
+   "emission_map": true,
    "normal": ""
   },
   {
@@ -531,6 +571,7 @@
    "transparent": false,
    "texture": "symbol_star",
    "cutout": true,
+   "emission_map": false,
    "normal": ""
   },
   {
@@ -544,6 +585,7 @@
    "transparent": false,
    "texture": "symbol_triangle",
    "cutout": true,
+   "emission_map": true,
    "normal": ""
   },
   {
@@ -557,6 +599,7 @@
    "transparent": false,
    "texture": "symbol_triangle",
    "cutout": true,
+   "emission_map": false,
    "normal": ""
   }
  ]
