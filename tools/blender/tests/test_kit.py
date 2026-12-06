@@ -12,7 +12,8 @@ import unittest
 
 import bmesh
 import bpy
-from mathutils import Vector
+from bpy_extras.io_utils import axis_conversion
+from mathutils import Matrix, Vector
 
 import kit
 
@@ -37,6 +38,29 @@ def build_good(lift=0.0, part=True, lid_col=True, body_col=True, pivot=(0, 0, 0.
         kit.col("body", size, (0, -0.1, size[2] / 2 + lift))
     if lid_col:
         kit.col("Lid", (0.4, 0.2, 0.02), (0, -0.1, 0.29 + lift), parent=lid_parent)
+
+
+def build_nested():
+    """t_good's box with a chain of nested, turned parts, each with its own mesh and COL_ box: Lid (tilted open
+    20 degrees about its hinge) > Knob (turned 30 degrees) > Pin (tipped 10 degrees). The pin mesh sits four levels
+    below the root, the Pin Empty three."""
+    kit.reset("t_nest")
+    kit.root("t_nest")
+    kit.box("body", (0.4, 0.2, 0.28), (0, -0.1, 0.14), mat="walnut")
+    kit.col("body", (0.4, 0.2, 0.28), (0, -0.1, 0.14))
+    pin = kit.cyl("pin", 0.004, 0.01, (0.1, -0.12, 0.325), mat="brass")
+    kit.part("Pin", [pin], (0.1, -0.12, 0.32))
+    kit.col("Pin", (0.008, 0.008, 0.01), (0.1, -0.12, 0.325), parent="Pin")
+    knob = kit.cyl("knob", 0.015, 0.02, (0.1, -0.1, 0.31), mat="brass")
+    kit.part("Knob", [knob, "Pin"], (0.1, -0.1, 0.3))
+    kit.col("Knob", (0.03, 0.03, 0.02), (0.1, -0.1, 0.31), parent="Knob")
+    lid = kit.box("lid", (0.4, 0.2, 0.02), (0, -0.1, 0.29), mat="dark_walnut")
+    kit.part("Lid", [lid, "Knob"], (0, 0, 0.3))
+    kit.col("Lid", (0.4, 0.2, 0.02), (0, -0.1, 0.29), parent="Lid")
+    bpy.data.objects["Lid"].rotation_euler = (math.radians(-20), 0, 0)
+    bpy.data.objects["Knob"].rotation_euler = (0, 0, math.radians(30))
+    bpy.data.objects["Pin"].rotation_euler = (math.radians(10), 0, 0)
+    bpy.context.view_layer.update()
 
 
 def mentions(problems, *words):
@@ -365,26 +389,42 @@ class HelperTests(unittest.TestCase):
             self.assertTrue(all(abs(a - b) < 1e-6 for ra, rb in zip(o.matrix_world, before[o.name])
                                 for a, b in zip(ra, rb)), o.name)
 
-    def test_export_round_trip_keeps_every_part_child_in_place(self):
+    def test_export_round_trip_keeps_every_part_and_its_children_in_place(self):
         # The FBX holds the prop turned 180 degrees about Z (Unity reads Blender's -Y as its +Z front; the prop
-        # faces -Z), so x and y change sign; nothing else may move, in particular the Lid part's own meshes.
-        build_good()
-        bpy.context.view_layer.update()
-        want = {o.name: world_box(o) for o in bpy.data.objects if o.type == "MESH"}
-        self.assertIn("lid", want)
-        self.assertIs(bpy.data.objects["lid"].parent, bpy.data.objects["Lid"])
+        # faces -Z), so x and y change sign; nothing else may move: no part Empty (nested and turned ones
+        # included) and no mesh under one, at any depth.
+        build_nested()
+        objs = bpy.data.objects
+        self.assertIs(objs["pin"].parent.parent.parent.parent, objs["t_nest"])
+        self.assertTrue(all(abs(a) > 0.1 for a in (objs["Lid"].rotation_euler.x, objs["Knob"].rotation_euler.z,
+                                                   objs["Pin"].rotation_euler.x)))
+        boxes = {o.name: world_box(o) for o in objs if o.type == "MESH"}
+        empties = {o.name: o.matrix_world.copy() for o in objs if o.type == "EMPTY"}
         with tempfile.TemporaryDirectory() as out:
-            path = kit.export("t_good", out_dir=out)
+            path = kit.export("t_nest", out_dir=out)
             kit.reset("t_import")
             bpy.ops.import_scene.fbx(filepath=path)
         bpy.context.view_layer.update()
+
         got = {o.name: world_box(o) for o in bpy.data.objects if o.type == "MESH"}
-        self.assertEqual(sorted(want), sorted(got))
-        for name, (lo, hi) in want.items():
+        self.assertEqual(sorted(boxes), sorted(got))
+        for name, (lo, hi) in boxes.items():
             turned = (Vector((-hi.x, -hi.y, lo.z)), Vector((-lo.x, -lo.y, hi.z)))
             for a, b in zip(turned, got[name]):
                 self.assertLess((a - b).length, 1e-4, f"{name}: expected {turned}, got {got[name]}")
 
+        # Empties are written in the file's Y-up axes and the importer only converts the root back, so each one
+        # comes in with the inverse axis conversion on its right; its location and pointing are the turned ones.
+        turn = Matrix.Rotation(math.pi, 4, "Z")
+        y_up = axis_conversion(to_forward="Z", to_up="Y").to_4x4().inverted()
+        got = {o.name: o.matrix_world.copy() for o in bpy.data.objects if o.type == "EMPTY"}
+        self.assertEqual(sorted(empties), sorted(got))
+        for name, m in empties.items():
+            want = turn @ m @ y_up
+            self.assertLess((want.translation - got[name].translation).length, 1e-4,
+                            f"{name}: expected location {want.translation}, got {got[name].translation}")
+            angle = math.degrees(want.to_quaternion().rotation_difference(got[name].to_quaternion()).angle)
+            self.assertLess(angle, 0.01, f"{name}: rotation off by {angle:.3f} degrees")
 
 if __name__ == "__main__":
     unittest.main()

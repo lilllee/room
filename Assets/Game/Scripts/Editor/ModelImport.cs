@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEditor;
+using UnityEditor.AssetImporters;
 using UnityEngine;
 
 namespace Workshop.EditorTools
@@ -22,7 +23,7 @@ namespace Workshop.EditorTools
 
         IReadOnlyDictionary<string, MaterialKit.Entry> table;
 
-        public override uint GetVersion() => 1;
+        public override uint GetVersion() => 2;
 
         static bool Handles(string path) =>
             path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase) &&
@@ -49,13 +50,15 @@ namespace Workshop.EditorTools
             if (!Handles(assetPath) || renderer.name.StartsWith(PropModels.ColPrefix, StringComparison.Ordinal))
                 return null;
             table ??= MaterialKit.Load();
-            return KitMaterial(material.name, table, $"{assetPath} ({renderer.name})");
+            return KitMaterial(material.name, table, $"{assetPath} ({renderer.name})", context);
         }
 
         /// <summary>The kit material for a model's slot name, or null (with an error) when the table has no such
-        /// entry or its .mat does not exist yet.</summary>
+        /// entry or its .mat does not exist yet. During an import, pass the import's context: the model then
+        /// depends on the .mat's import result (DependsOnArtifact, as Unity asks for an asset loaded through the
+        /// AssetDatabase; a missing one counts too), so it reimports once the .mat appears, moves or changes.</summary>
         public static Material KitMaterial(string slotName, IReadOnlyDictionary<string, MaterialKit.Entry> table,
-            string context)
+            string context, AssetImportContext import = null)
         {
             string name = DuplicateSuffix.Replace(slotName, "");
             if (!table.ContainsKey(name))
@@ -65,9 +68,11 @@ namespace Workshop.EditorTools
                 return null;
             }
             string path = $"{MaterialKit.DefaultMaterialsDir}/{name}.mat";
+            import?.DependsOnArtifact(path);
             var kit = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (kit == null)
-                Debug.LogError($"[Art] {context}: {path} does not exist; run MaterialKit.Apply, then reimport.");
+                Debug.LogError($"[Art] {context}: {path} does not exist; run MaterialKit.Apply (the model " +
+                               "reimports once it exists).");
             return kit;
         }
     }

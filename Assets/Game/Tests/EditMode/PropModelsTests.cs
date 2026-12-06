@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
@@ -64,6 +65,14 @@ namespace Workshop.Tests
             }
         }
 
+        /// <summary>The fixture's parts in the Unity frame: Blender (x, y, z) is Unity (x, z, y), so a Blender
+        /// rotation by a degrees about an axis is a Unity rotation by -a about the swapped axis.</summary>
+        static readonly Vector3 LidPivot = new(0f, 0.2f, 0f);
+        static readonly Vector3 KnobLocalPivot = new(0f, 0.02f, -0.15f);     // in Lid; Blender (0, -0.15, 0.22) world
+        static readonly Quaternion KnobRest = Quaternion.Euler(0f, -30f, 0f); // Blender 30 degrees about Z
+        static readonly Vector3 LampPivot = new(0.1f, 0.15f, -0.2f);
+        static readonly Quaternion LampRest = Quaternion.Euler(-15f, 0f, 0f); // Blender 15 degrees about X: tipped down
+
         [Test]
         public void Build_ConvertsColBoxesToBoxColliders_AndDropsTheirMeshes()
         {
@@ -75,13 +84,60 @@ namespace Workshop.Tests
                 .Where(f => f.sharedMesh == null || f.sharedMesh.name.StartsWith("COL_")).Select(f => f.name),
                 "no mesh of a COL_ box is left");
             Assert.IsEmpty(prefab.GetComponentsInChildren<MeshCollider>(true), "colliders come only from COL_ boxes");
-            Assert.AreEqual(4, prefab.GetComponentsInChildren<BoxCollider>(true).Length);
+            Assert.AreEqual(5, prefab.GetComponentsInChildren<BoxCollider>(true).Length);
 
             AssertBoxes(prefab.transform,
                 (new Vector3(-0.075f, 0.1f, -0.1f), new Vector3(0.15f, 0.2f, 0.2f)),
                 (new Vector3(0.075f, 0.1f, -0.1f), new Vector3(0.15f, 0.2f, 0.2f)));
             AssertBoxes(Find(prefab, "Lid"), (new Vector3(0f, 0.21f, -0.1f), new Vector3(0.3f, 0.02f, 0.2f)));
-            AssertBoxes(Find(prefab, "Lamp"), (new Vector3(0.1f, 0.15f, -0.22f), new Vector3(0.04f, 0.04f, 0.04f)));
+            AssertBoxes(Find(prefab, "Knob"),
+                (LidPivot + KnobLocalPivot + new Vector3(0f, 0.006f, 0f), new Vector3(0.024f, 0.012f, 0.024f)));
+            AssertBoxes(Find(prefab, "Lamp"),
+                (LampPivot + LampRest * new Vector3(0f, 0f, -0.02f), new Vector3(0.04f, 0.04f, 0.04f)));
+        }
+
+        static void AssertPart(Transform part, Transform parent, Vector3 localPosition, Quaternion localRotation)
+        {
+            Assert.AreSame(parent, part.parent, $"{part.name}'s parent");
+            Assert.Less(Vector3.Distance(localPosition, part.localPosition), 0.005f,
+                $"{part.name} pivot: expected {localPosition}, got {part.localPosition}");
+            Assert.Less(Quaternion.Angle(localRotation, part.localRotation), 0.5f,
+                $"{part.name} rest rotation: expected {localRotation.eulerAngles}, got {part.localRotation.eulerAngles}");
+        }
+
+        [Test]
+        public void Build_KeepsEveryPartsPivotAndRestRotation()
+        {
+            var prefab = Build();
+
+            var lid = Find(prefab, "Lid");
+            AssertPart(lid, prefab.transform, LidPivot, Quaternion.identity);
+            AssertPart(Find(prefab, "Knob"), lid, KnobLocalPivot, KnobRest);
+            AssertPart(Find(prefab, "Lamp"), prefab.transform, LampPivot, LampRest);
+        }
+
+        [Test]
+        public void Build_NestedPartsBox_SitsAroundItsOwnMesh()
+        {
+            var prefab = Build();
+
+            var knob = Find(prefab, "Knob");
+            var cap = Find(prefab, "knob_cap");
+            Assert.AreSame(knob, cap.parent);
+            var mesh = cap.GetComponent<MeshFilter>().sharedMesh.bounds;
+            var corners = Enumerable.Range(0, 8).Select(i => knob.InverseTransformPoint(cap.TransformPoint(
+                mesh.center + Vector3.Scale(mesh.extents, new Vector3(i & 1, (i >> 1) & 1, (i >> 2) & 1) * 2f - Vector3.one))));
+            var around = new Bounds(knob.InverseTransformPoint(cap.TransformPoint(mesh.center)), Vector3.zero);
+            foreach (var c in corners)
+                around.Encapsulate(c);
+
+            Assert.Less(Vector3.Distance(new Vector3(0f, 0.006f, 0f), around.center), 0.001f,
+                $"the cap stands on the Knob's pivot; its centre is at {around.center} (Knob frame)");
+            var box = knob.GetComponent<BoxCollider>();
+            Assert.Less(Vector3.Distance(around.center, box.center), 0.001f,
+                $"box centre {box.center} vs the cap's {around.center} (Knob frame)");
+            Assert.Less(Vector3.Distance(around.size, box.size), 0.001f,
+                $"box size {box.size} vs the cap's {around.size} (Knob frame)");
         }
 
         [Test]
@@ -101,7 +157,7 @@ namespace Workshop.Tests
             var prefab = Build();
 
             var renderers = prefab.GetComponentsInChildren<Renderer>(true);
-            Assert.AreEqual(4, renderers.Length, "body, lid board, socket and bulb");
+            Assert.AreEqual(5, renderers.Length, "body, lid board, knob cap, socket and bulb");
             foreach (var r in renderers)
                 foreach (var m in r.sharedMaterials)
                 {
@@ -185,6 +241,25 @@ namespace Workshop.Tests
             Assert.IsFalse(importer.importLights);
             Assert.IsFalse(importer.isReadable);
             Assert.IsFalse(importer.addCollider);
+        }
+
+        [Test]
+        public void ModelImport_DependsOnTheKitMaterialsItAssigns()
+        {
+            // An artifact dependency makes Unity reimport the model once a kit .mat it asked for appears (a model
+            // imported before MaterialKit.Apply ran keeps an empty slot otherwise), moves or changes. Unity lists
+            // a model's artifact dependencies only through this internal call (the Import Activity window uses it).
+            var dependencies = typeof(AssetDatabase).GetMethod("GetImportedAssetImportDependenciesAsGUIDs",
+                BindingFlags.NonPublic | BindingFlags.Static, null, new[] { typeof(string) }, null);
+            Assert.IsNotNull(dependencies, "AssetDatabase.GetImportedAssetImportDependenciesAsGUIDs(string) is gone");
+            string model = TempModels + "/deps.fbx";
+            Assert.IsTrue(AssetDatabase.CopyAsset(Fixture, model));
+
+            var guids = (string[])dependencies.Invoke(null, new object[] { model });
+
+            foreach (var name in new[] { "walnut", "brass", "dark_walnut", "bulb" })
+                CollectionAssert.Contains(guids,
+                    AssetDatabase.AssetPathToGUID($"{MaterialKit.DefaultMaterialsDir}/{name}.mat"), name + ".mat");
         }
 
         [Test]
