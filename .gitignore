@@ -28,3 +28,4 @@ crashlytics-build.properties
 .superpowers/
 *.slnx
 tools/.venv/
+tools/sfx/out/
