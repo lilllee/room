@@ -8,12 +8,15 @@ namespace Workshop.Interaction
         static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
         static readonly Color Boost = new(0.15f, 0.12f, 0.08f);
 
+        /// <summary>The object whose renderers light up; defaults to this one (a zoom region points at its prop).</summary>
+        public GameObject source;
+
         Renderer[] renderers;
         MaterialPropertyBlock block;
 
         void Awake()
         {
-            renderers = GetComponentsInChildren<Renderer>();
+            renderers = (source != null ? source : gameObject).GetComponentsInChildren<Renderer>(true);
             block = new MaterialPropertyBlock();
         }
 

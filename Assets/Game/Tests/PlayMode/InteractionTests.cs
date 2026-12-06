@@ -245,5 +245,22 @@ namespace Workshop.Tests
             Assert.IsFalse(GameSession.HasSave);
             Object.DestroyImmediate(room);
         }
+
+        [UnityTest]
+        public IEnumerator Examinable_AfterChangeFlag_ShowsChangedDescription()
+        {
+            var clock = Spawn<Examinable>("Clock");
+            clock.description = Text("obj.clock");
+            clock.changedWhen = "p4_clock";
+            clock.changedDescription = Text("obj.clock_solved");
+            yield return null;
+
+            clock.Click();
+            Assert.AreEqual("obj.clock", LastMessage);
+
+            Session.State.SetFlag("p4_clock");
+            clock.Click();
+            Assert.AreEqual("obj.clock_solved", LastMessage);
+        }
     }
 }
