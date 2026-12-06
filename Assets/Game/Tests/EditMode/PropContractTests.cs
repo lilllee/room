@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
@@ -173,6 +174,19 @@ namespace Workshop.Tests
                     Assert.AreEqual($"{MaterialKit.DefaultMaterialsDir}/{m.name}.mat", AssetDatabase.GetAssetPath(m),
                         $"{Id(path)}: '{r.name}' must use the kit's {m.name}.mat");
                 }
+        }
+
+        [TestCaseSource(nameof(ModelPrefabs))]
+        public void MeshesAreLowerSnakeCase(string path)
+        {
+            // Parts are the README's PascalCase empties; a mesh never repeats a part's name in any case
+            // (lamp0_symbol under Lamp0, crank_mesh under Crank), so a lookup by name can only find the part.
+            var parts = Parts.TryGetValue(Id(path), out var names) ? names : new string[0];
+            var bad = Load(path).GetComponentsInChildren<MeshFilter>(true).Select(f => f.name)
+                .Where(n => !Regex.IsMatch(n, "^[a-z0-9_]+$") ||
+                            parts.Any(p => string.Equals(p, n, System.StringComparison.OrdinalIgnoreCase)))
+                .ToArray();
+            CollectionAssert.IsEmpty(bad, $"{Id(path)}: meshes are lower_snake_case and never a part's name");
         }
 
         [Test]

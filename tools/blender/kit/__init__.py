@@ -15,6 +15,8 @@ A prop script defines build() and uses:
     moulding(profile, path, name="moulding", mat="walnut", closed=False, up=(0, 0, 1))
     decal(name, size, center, normal, mat, up=None)                       clue textures, UV 0..1 once
     from_bmesh(name, bm, mat="walnut", origin=None, smooth_angle=35)        your own geometry (world coords)
+    rect(bm, w, h, y, z, x=0.0) -> [BMVert]  a front-facing w x h outline at depth y, for your own bmesh
+    bevel_hard_edges(bm, width, segments=2, angle=30)   kit.box's bevel on your own bmesh, before from_bmesh
     join(name, objects) -> Object           merge objects into the first one
     shade(obj, angle=35)                    smooth with sharp edges above `angle`, flat faces stay flat
     uv_box(obj, metres_per_uv=None, grain=None)   box-projected UVs; 1 UV = the material's uv_metres (0.5 m)
@@ -56,6 +58,7 @@ MODEL = "Model"          # collection holding the prop
 STAGE = "Stage"          # preview rig; never exported, never checked
 COL_PREFIX = "COL_"
 DEFAULT_UV_METRES = 0.5
+TRANSPARENT_ALPHA = 0.2  # MaterialKit.TransparentAlpha: a transparent table entry's alpha in Unity
 UPRIGHT = {"wallpaper"}  # textures with a fixed up: V follows world Z on vertical faces
 SPEC_ALIASES = {"note": "note1"}   # one note model serves the prefabs note1..note4
 
@@ -274,8 +277,9 @@ def mat(name):
         L(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
     if entry.get("transparent"):
-        bsdf.inputs["Alpha"].default_value = 0.2
+        bsdf.inputs["Alpha"].default_value = TRANSPARENT_ALPHA
         m.surface_render_method = "BLENDED"
+        m.use_backface_culling = True       # Unity's Lit culls back faces: one layer of glass, not two
     if _emissive(entry):
         glow = [c ** 2.2 for c in entry["emission"]]
         bsdf.inputs["Emission Color"].default_value = (*glow, 1)
@@ -490,6 +494,23 @@ def decal(name, size, center, normal, mat, up=None):
     obj = _object(name, bm, [mat], origin=c)
     obj.data.shade_flat()
     return obj
+
+
+def rect(bm, w, h, y, z, x=0.0):
+    """Four new verts of a w x h rectangle in the XZ plane at depth `y`, centred on (x, z): bottom-left,
+    bottom-right, top-right, top-left as seen from the front. Rings of two rects make frames and openings."""
+    return [bm.verts.new((x + sx * w / 2, y, z + sz * h / 2)) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+
+def bevel_hard_edges(bm, width, segments=2, angle=30.0):
+    """Bevel every edge of `bm` sharper than `angle` degrees by `width` (kit.box's rule) and leave flatter edges
+    alone; normals are recalculated first, so build a closed mesh. New faces take the material of the faces they
+    join (bmesh.ops.bevel's own default puts them on slot 0)."""
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    edges = [e for e in bm.edges if e.is_manifold and e.calc_face_angle(0.0) > math.radians(angle)]
+    verts = list({v for e in edges for v in e.verts})
+    bmesh.ops.bevel(bm, geom=edges + verts, offset=width, offset_type="OFFSET", segments=segments, profile=0.5,
+                    affect="EDGES", clamp_overlap=True, material=-1)
 
 
 def from_bmesh(name, bm, mat="walnut", origin=None, smooth_angle=35.0):
@@ -947,10 +968,10 @@ def _build_stage(lo, hi):
     c = (lo + hi) / 2
     radius = max((hi - lo).length / 2, 0.05)
     grey = _flat_material("stage_grey", (0.16, 0.16, 0.16), 0.75)
-    wall_y = max(hi.y, 0.0) + 0.002
+    bend = 1.2 * radius
+    wall_y = max(hi.y, 0.0) + 0.002 + bend    # the cove starts behind the prop: flat floor under all of it
     floor_z = lo.z
     w = 12 * radius
-    bend = 1.2 * radius
     bm = bmesh.new()
     # Profile in (y, z): floor toward the camera, a quarter-round cove, then the wall up.
     prof = [(c.y - 10 * radius, floor_z), (wall_y - bend, floor_z)]
@@ -998,6 +1019,35 @@ def _build_stage(lo, hi):
     return cam
 
 
+# A dim warm room for metal and glass to reflect, by height: dark floor, warm walls, brighter ceiling (linear RGB).
+WORLD_RAMP = ((0.0, (0.012, 0.010, 0.008)), (0.5, (0.10, 0.075, 0.05)), (0.75, (0.16, 0.12, 0.08)),
+              (1.0, (0.24, 0.19, 0.13)))
+
+
+def _warm_world(scene):
+    """The preview world: a vertical gradient (WORLD_RAMP) instead of a flat colour, so brass and glass show
+    reflections the way they do in the room rather than reading as flat paint."""
+    world = scene.world or bpy.data.worlds.new("World")
+    scene.world = world
+    nt = world.node_tree
+    nt.nodes.clear()
+    coord, sep = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeSeparateXYZ")
+    to01 = nt.nodes.new("ShaderNodeMapRange")
+    to01.inputs["From Min"].default_value = -1.0
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    bg, out = nt.nodes.new("ShaderNodeBackground"), nt.nodes.new("ShaderNodeOutputWorld")
+    els = ramp.color_ramp.elements
+    while len(els) < len(WORLD_RAMP):
+        els.new(0.5)
+    for el, (pos, rgb) in zip(els, WORLD_RAMP):
+        el.position, el.color = pos, (*rgb, 1.0)
+    nt.links.new(coord.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs["Z"], to01.inputs["Value"])
+    nt.links.new(to01.outputs["Result"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+
+
 def _fit(cam, target, direction, lens, lo, hi):
     """Place `cam` looking at `target` from `direction` at the distance that frames the box lo..hi."""
     d = Vector(direction).normalized()
@@ -1042,11 +1092,7 @@ def render(prop_id, shots=("front", "three_quarter", "close"), out_dir=None):
     for o in shadowless:
         o.visible_shadow = False
 
-    world = scene.world or bpy.data.worlds.new("World")
-    scene.world = world
-    bg = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
-    bg.inputs["Color"].default_value = (0.03, 0.028, 0.026, 1)
-    bg.inputs["Strength"].default_value = 1.0
+    _warm_world(scene)
     _set_engine(scene)
     scene.render.resolution_x, scene.render.resolution_y = RESOLUTION
     scene.render.resolution_percentage = 100
@@ -1055,11 +1101,8 @@ def render(prop_id, shots=("front", "three_quarter", "close"), out_dir=None):
         scene.eevee.taa_render_samples = 48
         if hasattr(scene.eevee, "use_raytracing"):
             scene.eevee.use_raytracing = True
-    scene.view_settings.view_transform = "AgX"
-    try:
-        scene.view_settings.look = "AgX - Medium High Contrast"
-    except TypeError:
-        pass
+    scene.view_settings.view_transform = "ACES 1.3"    # the room's URP tonemapper is ACES (RenderSetup)
+    scene.view_settings.look = "None"
     scene.view_settings.exposure = 0.0
 
     spec_parts = spec(prop_id)["parts"] if spec_key(prop_id) in props() else {}

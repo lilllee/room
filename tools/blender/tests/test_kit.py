@@ -14,6 +14,7 @@ import bmesh
 import bpy
 from bpy_extras.io_utils import axis_conversion
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 import kit
 
@@ -428,3 +429,61 @@ class HelperTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StageTests(unittest.TestCase):
+    """The preview stage never buries the prop: the floor is flat under its whole footprint and the cove and wall
+    start behind its back."""
+
+    def test_floor_is_flat_under_the_prop_and_the_cove_starts_behind_it(self):
+        kit.reset("t_stage")
+        lo, hi = Vector((-0.141, -0.0885, 0.0)), Vector((0.188, 0.0885, 0.1222))   # the music box's bounds
+        kit._build_stage(lo, hi)
+        me = bpy.data.objects["stage_cyclorama"].data
+        tree = BVHTree.FromPolygons([v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+        for x in (lo.x, hi.x):
+            for y in (lo.y, hi.y):
+                hit = tree.ray_cast(Vector((x, y, lo.z + 0.001)), Vector((0, 0, -1)))[0]
+                self.assertIsNotNone(hit, f"the stage rises over the prop's bottom corner ({x}, {y})")
+                self.assertAlmostEqual(hit.z, lo.z, places=5)
+        hit = tree.ray_cast(Vector(((lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2)), Vector((0, 1, 0)))[0]
+        self.assertIsNotNone(hit, "the prop's back is inside the stage")
+        self.assertGreater(hit.y, hi.y)
+
+
+class BmeshHelperTests(unittest.TestCase):
+    def test_rect_is_a_front_facing_outline_from_bottom_left_counter_clockwise(self):
+        bm = bmesh.new()
+        corners = kit.rect(bm, 0.2, 0.1, -0.05, 0.3, x=0.01)
+        got = [tuple(round(c, 6) for c in v.co) for v in corners]
+        bm.free()
+        self.assertEqual(got, [(-0.09, -0.05, 0.25), (0.11, -0.05, 0.25), (0.11, -0.05, 0.35), (-0.09, -0.05, 0.35)])
+
+    def test_bevel_hard_edges_rounds_a_cube_and_keeps_its_size(self):
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=0.1)
+        kit.bevel_hard_edges(bm, 0.005, segments=1)
+        xs = [v.co.x for v in bm.verts]
+        faces = len(bm.faces)
+        bm.free()
+        self.assertEqual(faces, 6 + 12 + 8)
+        self.assertAlmostEqual(max(xs) - min(xs), 0.1, places=6)
+
+    def test_bevel_hard_edges_leaves_edges_under_the_angle_alone(self):
+        bm = bmesh.new()
+        bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=32, radius1=0.05, radius2=0.05, depth=0.1)
+        kit.bevel_hard_edges(bm, 0.003, segments=1)     # sides meet at 11.25 degrees, caps at 90
+        bm.normal_update()
+        sides = sum(1 for f in bm.faces if abs(f.normal.z) < 0.01)
+        bm.free()
+        self.assertEqual(sides, 32, "the side facets stay single faces")
+
+    def test_bevel_hard_edges_gives_new_faces_their_neighbours_material(self):
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=0.1)
+        for f in bm.faces:
+            f.material_index = 1
+        kit.bevel_hard_edges(bm, 0.005)
+        slots = {f.material_index for f in bm.faces}
+        bm.free()
+        self.assertEqual(slots, {1}, "bmesh.ops.bevel's default puts bevel faces on slot 0")
