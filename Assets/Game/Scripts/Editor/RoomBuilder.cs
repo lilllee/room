@@ -425,7 +425,8 @@ namespace Workshop.EditorTools
                 Wall("wall_e", east, "wall_n", "wall_s");
                 Wall("wall_s", south, "wall_e", "wall_w");
                 Wall("wall_w", west, "wall_s", "wall_n");
-                Zoom("zoom_clock", "wall_n", north, new Vector3(1.3f, 1.68f, -1.5f), 0f, 46f);
+                // Far enough back for the whole dial and, once the clock opens, the crank on its post.
+                Zoom("zoom_clock", "wall_n", north, new Vector3(1.3f, 1.64f, -1.75f), 0f, 46f);
                 Zoom("zoom_shelf", "wall_e", east, new Vector3(0f, 1.15f, -2.3f), 11f, 46f);
                 Zoom("zoom_desk", "wall_s", south, new Vector3(0f, 1.78f, -1.75f), 34f, 50f);
                 Zoom("zoom_painting", "wall_w", west, new Vector3(-1.3f, 1.65f, -1.05f), 0f, 45f);

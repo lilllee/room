@@ -5,6 +5,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Workshop.Interaction;
+using Workshop.Puzzles;
 using Workshop.View;
 
 namespace Workshop.Tests
@@ -288,6 +289,56 @@ namespace Workshop.Tests
                 cam.transform.SetPositionAndRotation(pose.position, pose.rotation);
                 cam.fieldOfView = pose.fieldOfView;
             }
+        }
+
+        /// <summary>
+        /// The clock close-up shows the whole dial (the 7:40 clue and both hands) and, once the clock opens, the crank on
+        /// its post, on the narrowest (16:10) and the widest (21:9) supported screens.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ClockCloseUp_FramesTheDialAndTheCrank()
+        {
+            yield return null;
+            Session.State.SetFlag("p4_clock");
+            yield return new WaitForSeconds(Object.FindObjectsByType<FlagMotion>(FindObjectsSortMode.None).Max(m => m.duration) + 0.2f);
+
+            var clock = Object.FindFirstObjectByType<DialPuzzle>();
+            var dial = clock.GetComponentsInChildren<Renderer>().Single(r => r.name == "dial").bounds;
+            var crank = Object.FindObjectsByType<Pickup>(FindObjectsSortMode.None).Single(p => p.item.id == "crank");
+            Assert.IsTrue(crank.gameObject.activeInHierarchy, "the crank shows once the clock opens");
+            var crankBounds = crank.GetComponentsInChildren<Renderer>().Select(r => r.bounds)
+                .Aggregate((a, b) => { a.Encapsulate(b); return a; });
+
+            var view = Object.FindObjectsByType<ViewPoint>(FindObjectsSortMode.None).Single(v => v.id == "zoom_clock");
+            var cam = Views.cam;
+            cam.transform.SetPositionAndRotation(view.transform.position, view.transform.rotation);
+            cam.fieldOfView = view.fov;
+            var outside = new List<string>();
+            try
+            {
+                foreach (float aspect in new[] { 16f / 10f, 21f / 9f })
+                {
+                    cam.aspect = aspect;
+                    foreach (var (name, bounds) in new[] { ("dial", dial), ("crank", crankBounds) })
+                    foreach (var corner in Corners(bounds))
+                    {
+                        var p = cam.WorldToViewportPoint(corner);
+                        if (p.x < 0.01f || p.x > 0.99f || p.y < 0.01f || p.y > 0.99f)
+                            outside.Add($"{name} corner {corner} at viewport {(Vector2)p} (aspect {aspect:0.00})");
+                    }
+                }
+            }
+            finally
+            {
+                cam.ResetAspect();
+            }
+            Assert.IsEmpty(outside, "the clock close-up cuts off:\n" + string.Join("\n", outside));
+        }
+
+        static IEnumerable<Vector3> Corners(Bounds b)
+        {
+            for (int i = 0; i < 8; i++)
+                yield return b.center + Vector3.Scale(b.extents, new Vector3(i & 1, (i >> 1) & 1, (i >> 2) & 1) * 2 - Vector3.one);
         }
 
         static string PathOf(Transform t) => t.parent == null ? t.name : PathOf(t.parent) + "/" + t.name;
