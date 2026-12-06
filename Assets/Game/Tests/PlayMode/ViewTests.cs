@@ -190,11 +190,12 @@ namespace Workshop.Tests
     public class ViewTestsInRoom : RoomSceneFixture
     {
         /// <summary>
-        /// Flags that open the room's containers (drawer, painting, clock case, music box, safe). Interactables that sit
-        /// inside one are only reachable once it is open, so any that cannot be hit in the opening state are tried
-        /// again with these set. The door is left out: opening it ends the game.
+        /// The puzzle flags in play order (PlaythroughTests.Solution). The room is checked in the opening state and after
+        /// each flag is added on top of the earlier ones, so every state a player sees is covered: an opened drawer or
+        /// safe door can block an item that was fine while it was closed. The door (door_open) is left out: opening it
+        /// ends the game.
         /// </summary>
-        static readonly string[] ContainerFlags = { "p1_books", "p2_drawer", "p3_painting", "p4_clock", "p5_musicbox", "p6_safe" };
+        static readonly string[] PlayOrder = { "p1_books", "p2_drawer", "p3_painting", "p4_clock", "p5_musicbox", "p6_safe" };
 
         [UnityTest]
         public IEnumerator EveryInteractable_IsHittableFromItsView()
@@ -204,23 +205,56 @@ namespace Workshop.Tests
             var views = Object.FindObjectsByType<ViewPoint>(FindObjectsSortMode.None).OrderBy(v => v.id).ToArray();
             Assert.Greater(views.Length, 4, "the room has wall and zoom views");
 
-            var all = Object.FindObjectsByType<Interactable>(FindObjectsSortMode.None);
-            Assert.Greater(all.Length, 20, "the room has its interactables");
+            var failures = new List<string>();
+            var flagsSet = new List<string>();
+            var checkedAtAll = new HashSet<Interactable>();
+            for (int step = 0; step <= PlayOrder.Length; step++)
+            {
+                if (step > 0)
+                {
+                    flagsSet.Add(PlayOrder[step - 1]);
+                    Session.State.SetFlag(PlayOrder[step - 1]);
+                    yield return new WaitForSeconds(Object.FindObjectsByType<FlagMotion>(FindObjectsSortMode.None).Max(m => m.duration) + 0.2f);
+                }
+                string state = flagsSet.Count == 0 ? "opening state" : "flags " + string.Join("+", flagsSet);
+                var active = Object.FindObjectsByType<Interactable>(FindObjectsSortMode.None).Where(i => i.IsInteractive).ToArray();
+                if (step == 0)
+                    Assert.Greater(active.Length, 20, "the room has its interactables");
+                var opened = Object.FindObjectsByType<FlagMotion>(FindObjectsSortMode.None)
+                    .Where(m => Session.State.HasFlag(m.flag)).Select(m => m.target).ToArray();
+                foreach (var target in active)
+                {
+                    checkedAtAll.Add(target);
+                    // Controls mounted on a part that swung open (the safe's dials and handle on its door) belong to the
+                    // puzzle that opened it; they are clicked before that flag, which the earlier states cover. Items
+                    // (pickups) in the container are not exempt.
+                    if (!(target is Pickup) && opened.Any(part => target.transform.IsChildOf(part)))
+                        continue;
+                    // An item inside a container is clicked from that container's close-up; anything else from any view.
+                    var close = CloseUpOf(target);
+                    var tried = close != null ? views.Where(v => v.id == close).ToArray() : views;
+                    if (TryViews(input, tried, target) == null)
+                        failures.Add($"  [{state}] {PathOf(target.transform)} (colliders={target.GetComponentsInChildren<Collider>().Count(c => c.enabled)}); "
+                            + $"tried {(close != null ? "its close-up " : "")}{string.Join(", ", tried.Select(v => v.id))}");
+                }
+            }
 
-            // State 1: the room as it opens. Whatever is hittable here is done.
-            var pending = all.Where(i => TryViews(input, views, i) == null).ToList();
+            Assert.IsEmpty(failures, "interactables that cannot be clicked where the player expects to:\n" + string.Join("\n", failures));
+            Assert.AreEqual(Object.FindObjectsByType<Interactable>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length,
+                checkedAtAll.Count, "every interactable was active, and so checked, in some state");
+        }
 
-            // State 2: containers open, for what sits inside them or only appears once something is solved.
-            // Anything that was hidden at the start (inactive) is found now and must be hittable too.
-            foreach (var flag in ContainerFlags)
-                Session.State.SetFlag(flag);
-            yield return new WaitForSeconds(Object.FindObjectsByType<FlagMotion>(FindObjectsSortMode.None).Max(m => m.duration) + 0.2f);
-            var done = new HashSet<Interactable>(all.Except(pending));
-            pending = Object.FindObjectsByType<Interactable>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                .Where(i => !done.Contains(i) && TryViews(input, views, i) == null).ToList();
-
-            Assert.IsEmpty(pending, "interactables no view can click, in the opening state or with every container open:\n"
-                + string.Join("\n", pending.Select(i => $"  {PathOf(i.transform)} (active={i.isActiveAndEnabled}, colliders={i.GetComponentsInChildren<Collider>().Count(c => c.enabled)}); tried {string.Join(", ", views.Select(v => v.id))}")));
+        /// <summary>
+        /// The zoom view of the prop an interactable sits inside (the ZoomRegion the room builder puts on each container
+        /// prop: shelf, workbench, wall clock, painting, safe), or null when it belongs to no container.
+        /// </summary>
+        static string CloseUpOf(Interactable target)
+        {
+            for (var t = target.transform.parent; t != null; t = t.parent)
+                foreach (Transform child in t)
+                    if (child.TryGetComponent(out Interactable region) && region != target && !string.IsNullOrEmpty(region.zoomView))
+                        return region.zoomView;
+            return null;
         }
 
         /// <summary>The first view whose camera lands a click on <paramref name="target"/> at one of its colliders' sample points.</summary>
