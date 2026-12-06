@@ -1,0 +1,109 @@
+using System.IO;
+using NUnit.Framework;
+using UnityEngine;
+using Workshop.Core;
+
+namespace Workshop.Tests
+{
+    public class SaveTests
+    {
+        string dir;
+        string path;
+
+        [SetUp]
+        public void SetUp()
+        {
+            dir = Path.Combine(Application.temporaryCachePath, "SaveTests");
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            Directory.CreateDirectory(dir);
+            path = Path.Combine(dir, "save.json");
+        }
+
+        [TearDown]
+        public void TearDown() => Directory.Delete(dir, true);
+
+        [Test]
+        public void RoundTrip_PreservesFlagsItemsOrderAndHints()
+        {
+            var state = new GameState();
+            state.SetFlag("p1_books");
+            state.SetFlag("got_small_key");
+            state.Inventory.Add("note1");
+            state.Inventory.Add("small_key");
+            state.RevealHint("p1");
+            state.RevealHint("p1");
+
+            var file = new JsonFile<SaveData>(path);
+            file.Save(SaveSerializer.Capture(state));
+            var restored = SaveSerializer.Restore(file.LoadOrDefault(() => null));
+
+            CollectionAssert.AreEquivalent(state.Flags, restored.Flags);
+            CollectionAssert.AreEqual(new[] { "note1", "small_key" }, restored.Inventory.Items);
+            Assert.AreEqual(2, restored.HintLevel("p1"));
+        }
+
+        [Test]
+        public void Load_CorruptJson_ReturnsFallbackAndKeepsBak()
+        {
+            File.WriteAllText(path, "{not json");
+            var fallback = new SettingsData();
+
+            var loaded = new JsonFile<SettingsData>(path).LoadOrDefault(() => fallback);
+
+            Assert.AreSame(fallback, loaded);
+            Assert.IsTrue(File.Exists(path + ".bak"));
+            Assert.IsFalse(File.Exists(path));
+        }
+
+        [Test]
+        public void Load_EmptyFile_ReturnsFallback()
+        {
+            File.WriteAllText(path, "");
+            var fallback = new SaveData();
+
+            Assert.AreSame(fallback, new JsonFile<SaveData>(path).LoadOrDefault(() => fallback));
+        }
+
+        [Test]
+        public void Load_Missing_ReturnsFallback()
+        {
+            var fallback = new SaveData();
+
+            var file = new JsonFile<SaveData>(path);
+
+            Assert.IsFalse(file.Exists);
+            Assert.AreSame(fallback, file.LoadOrDefault(() => fallback));
+        }
+
+        [Test]
+        public void Save_OverwritesExisting_LeavesNoTmpFile()
+        {
+            var file = new JsonFile<SettingsData>(path);
+            file.Save(new SettingsData { master = 0.1f });
+            file.Save(new SettingsData { master = 0.5f });
+
+            Assert.IsFalse(File.Exists(path + ".tmp"));
+            Assert.AreEqual(0.5f, file.LoadOrDefault(() => null).master);
+        }
+
+        [Test]
+        public void Delete_RemovesFile()
+        {
+            var file = new JsonFile<SaveData>(path);
+            file.Save(new SaveData());
+            file.Delete();
+
+            Assert.IsFalse(file.Exists);
+        }
+
+        [Test]
+        public void SettingsData_Defaults()
+        {
+            var settings = new SettingsData();
+
+            Assert.IsTrue(settings.fullscreen);
+            Assert.AreEqual(0.8f, settings.master);
+            Assert.AreEqual("ko", settings.locale);
+        }
+    }
+}
