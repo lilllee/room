@@ -1,0 +1,81 @@
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using Workshop.EditorTools;
+
+namespace Workshop.Tests
+{
+    /// <summary>Lights of the generated room scene (Room01) and the shadow settings they render with.</summary>
+    public class RoomLightingTests
+    {
+        [SetUp]
+        public void OpenRoom() => EditorSceneManager.OpenScene(RoomBuilder.DefaultScenePath);
+
+        [TearDown]
+        public void CloseRoom() => EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        static Transform Named(string name) =>
+            Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).First(t => t.name == name);
+
+        /// <summary>
+        /// The desk lamp's spot shines out of its shade: desk_lamp.py points the shade 35° forward of straight down
+        /// (its AIM). The pocket watch, the music box and note3 (shown once the box plays) sit well inside the cone.
+        /// </summary>
+        [Test]
+        public void DeskLamp_ShinesAlongItsShade_OntoTheWorkArea()
+        {
+            var spot = Named("DeskLamp").GetComponent<Light>();
+            var lamp = spot.transform.parent;
+            Assert.AreEqual("desk_lamp", lamp.name, "the spot hangs from the lamp");
+            float aim = 35f * Mathf.Deg2Rad;
+            var shadeAxis = lamp.TransformDirection(new Vector3(0, -Mathf.Cos(aim), -Mathf.Sin(aim)));
+            Assert.Less(Vector3.Angle(spot.transform.forward, shadeAxis), 2f, "the spot shines along the shade's axis");
+
+            foreach (var id in new[] { "pocket_watch", "music_box", "note3" })
+            {
+                var toItem = Named(id).position - spot.transform.position;
+                Assert.Less(Vector3.Angle(spot.transform.forward, toItem), spot.spotAngle / 2 - 8f, $"{id} sits well inside the cone");
+                Assert.Less(toItem.magnitude, spot.range / 2, $"{id} is well within the lamp's range");
+            }
+        }
+
+        /// <summary>
+        /// The Sconce lights the clock face at a grazing angle from 1.3 m to its left, where even a full-resolution
+        /// shadow-map texel smears across centimetres of dial: the hands' shadow and the dial-hole rim's crescent came
+        /// out stair-stepped. The hands cast no shadow and the dial (the 7:40 clue) takes none; URP Lit reads that from
+        /// the material (clock_face's receive_shadows_off in materials.json), not from the renderer's flag.
+        /// </summary>
+        [Test]
+        public void ClockDial_TakesNoShadows()
+        {
+            var clock = Object.FindFirstObjectByType<Workshop.Puzzles.DialPuzzle>();
+            var dial = clock.GetComponentsInChildren<Renderer>().Single(r => r.name == "dial");
+            Assert.IsTrue(dial.sharedMaterial.IsKeywordEnabled("_RECEIVE_SHADOWS_OFF"), $"the dial's {dial.sharedMaterial.name} receives no shadows");
+            foreach (var hand in new[] { clock.hourHand, clock.minuteHand })
+            foreach (var r in hand.GetComponentsInChildren<Renderer>())
+                Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.Off, r.shadowCastingMode, $"{hand.name}/{r.name} casts no shadow");
+        }
+
+        /// <summary>
+        /// Every shadow-casting point and spot light gets its shadow maps at the High tier resolution (the default tier
+        /// of a light). When they do not all fit the additional-light atlas, URP halves every one of them, and thin casters
+        /// close to their receivers (the clock hands, the dial's bezel) throw stair-stepped shadows.
+        /// </summary>
+        [Test]
+        public void AdditionalLightShadows_FitTheAtlasAtFullResolution()
+        {
+            var pipeline = new SerializedObject(AssetDatabase.LoadMainAssetAtPath(RenderSetup.PipelinePath));
+            long atlas = pipeline.FindProperty("m_AdditionalLightsShadowmapResolution").intValue;
+            long slice = pipeline.FindProperty("m_AdditionalLightsShadowResolutionTierHigh").intValue;
+            var casters = Object.FindObjectsByType<Light>(FindObjectsSortMode.None)
+                .Where(l => l.shadows != LightShadows.None && (l.type == LightType.Point || l.type == LightType.Spot)).ToArray();
+            long maps = casters.Sum(l => l.type == LightType.Point ? 6 : 1);
+
+            Assert.LessOrEqual(maps * slice * slice, atlas * atlas,
+                $"{maps} shadow maps of {slice}² from {string.Join(", ", casters.Select(l => l.name))} must fit a {atlas}² atlas");
+            Assert.AreEqual(3, pipeline.FindProperty("m_SoftShadowQuality").intValue, "soft shadows filter at High");
+        }
+    }
+}

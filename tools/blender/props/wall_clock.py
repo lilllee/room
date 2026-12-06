@@ -7,20 +7,21 @@ with its back on the wall (y = 0) and its bottom at 0.95 m.
 
 What the game drives (Assets/Game/Art/README.md, props.json):
     HourHand, MinuteHand  pivots on the dial centre, resting at 12 (+Z); DialPuzzle turns them about the dial axis
-                          and starts them at 7:40. The hour hand rides in front of the minute hand (props.json
-                          pivots: hour 6 mm further out), so the short hand never hides under the long one's box.
+                          and starts them at 7:40. As on a real clock the minute blade rides in front of the hour
+                          blade (each part's pivot stays on props.json; only the blade depths sit inside the parts).
+                          The hour's collider still sits in front of the minute's, so the short hand stays clickable.
     PendulumDoor          the glazed trunk door, hinged on the left (pivot on the hinge knuckles); swings 105 deg
                           out when the clock is set, showing the crank (props.json anchor) standing in its post.
 
 Construction, bottom up: moulded base, trunk (sides, dark back board, pendulum, brass crank post on the floor)
 closed by the glazed door, waist moulding, hood with a front board pierced for the dial (clock_face decal on the
-hood's face behind it), a brass bezel, blued-iron spade hands, a cove cornice. Bevels 1.5-3 mm on wood, 0.3-0.5 mm
+hood's face behind it), a brass bezel, iron spade hands, a cove cornice. Bevels 1.5-3 mm on wood, 0.3-0.5 mm
 on brass and iron.
 """
 import math
 
 import bmesh
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 import kit
 
@@ -42,7 +43,9 @@ BEZEL = (HOLE_R, 0.262)
 CORNICE_REACH, CORNICE_H, CORNICE_TOP_T = 0.035, 0.038, 0.012
 HOUR_PIVOT = Vector((0.0, -0.248, 1.97))        # props.json HourHand / MinuteHand pivots
 MINUTE_PIVOT = Vector((0.0, -0.242, 1.97))
-MINUTE_Y, HOUR_Y, HAND_T = -0.2405, -0.2455, 0.0012   # back face of each blade
+HOUR_Y, MINUTE_Y, HAND_T = -0.2425, -0.2455, 0.0012   # back face of each blade: hour behind, minute in front
+COLLET_T = MINUTE_Y - (HOUR_Y - HAND_T)               # the hour collet fills the gap up to the minute blade
+HOUR_COL_BACK, MINUTE_COL_FRONT = HOUR_Y, -0.2472     # the boxes stop short of the other hand's props.json centre
 DOOR = (TRUNK_W, 1.045, 1.625, -0.225, -0.247)  # width, z0, z1, back y, front y
 DOOR_PIVOT = Vector((-0.27, -0.235, 0.0))       # props.json PendulumDoor
 DOOR_STILE, DOOR_RAIL, DOOR_CHAMFER = 0.05, 0.06, 0.006
@@ -195,7 +198,7 @@ def build():
     bezel = [(r0, 0.0), (r1, 0.0), (r1, -0.0025), (r1 - 0.003, -0.0045), (r0 + 0.008, -0.0056), (r0 + 0.002, -0.005),
              (r0, -0.0035), (r0, 0.0)]
     body.append(kit.lathe("bezel", bezel, (DIAL.x, BOARD_FRONT, DIAL.z), axis="Y", segments=96, mat="brass"))
-    body.append(kit.cyl("hand_arbor", 0.003, MINUTE_Y - HOOD_FACE, (DIAL.x, (MINUTE_Y + HOOD_FACE) / 2, DIAL.z),
+    body.append(kit.cyl("hand_arbor", 0.003, HOOD_FACE - HOUR_Y, (DIAL.x, (HOUR_Y + HOOD_FACE) / 2, DIAL.z),
                         axis="Y", segments=16, bevel=0.0003, mat="brass"))
     body.extend(cornice())
 
@@ -222,15 +225,15 @@ def build():
 
     kit.decal("dial", (DIAL_SIZE, DIAL_SIZE), DIAL + Vector((0, -0.0003, 0)), (0, -1, 0), "clock_face")
 
-    # Hands: plate, collet, and (hour) the front nut.
-    minute = [hand("minute_blade", MINUTE_OUTLINE, MINUTE_BOSS, MINUTE_Y, DIAL.x, DIAL.z),
-              kit.cyl("minute_collet", 0.0052, 0.0028, (DIAL.x, MINUTE_Y - HAND_T - 0.0014, DIAL.z), axis="Y",
-                      segments=16, bevel=0.0003, mat="brass")]
-    kit.part("MinuteHand", [kit.join("minute_mesh", minute)], MINUTE_PIVOT)
-    nut = [(0.0, 0.0), (0.0045, 0.0), (0.0045, -0.001), (0.0035, -0.002), (0.0018, -0.0026), (0.0, -0.0028)]
+    # Hands: the hour blade with its collet behind, the minute blade in front with the brass nut.
     hour = [hand("hour_blade", HOUR_OUTLINE, HOUR_BOSS, HOUR_Y, DIAL.x, DIAL.z),
-            kit.lathe("hour_nut", nut, (DIAL.x, HOUR_Y - HAND_T, DIAL.z), axis="Y", segments=16, mat="brass")]
+            kit.cyl("hour_collet", 0.0052, COLLET_T, (DIAL.x, HOUR_Y - HAND_T - COLLET_T / 2, DIAL.z), axis="Y",
+                    segments=16, bevel=0.0003, mat="brass")]
     kit.part("HourHand", [kit.join("hour_mesh", hour)], HOUR_PIVOT)
+    nut = [(0.0, 0.0), (0.0045, 0.0), (0.0045, -0.001), (0.0035, -0.002), (0.0018, -0.0026), (0.0, -0.0028)]
+    minute = [hand("minute_blade", MINUTE_OUTLINE, MINUTE_BOSS, MINUTE_Y, DIAL.x, DIAL.z),
+              kit.lathe("minute_nut", nut, (DIAL.x, MINUTE_Y - HAND_T, DIAL.z), axis="Y", segments=16, mat="brass")]
+    kit.part("MinuteHand", [kit.join("minute_mesh", minute)], MINUTE_PIVOT)
 
     # Pendulum door: frame, brass knob, glass on its own object.
     w, z0, z1, yb, yf = DOOR
@@ -243,12 +246,13 @@ def build():
                     mat="clear_glass")
     kit.part("PendulumDoor", [frame, glass], DOOR_PIVOT)
 
-    # Colliders. Hands: generous boxes, the hour's in front of the minute's (each clear of the other's centre).
-    split, hour_front, minute_back = -0.2435, -0.256, -0.229
-    kit.col("HourHand", (0.044, split - hour_front, 0.185), (0, (split + hour_front) / 2, DIAL.z + 0.0525),
-            parent="HourHand")
-    kit.col("MinuteHand", (0.032, minute_back - split, 0.26), (0, (split + minute_back) / 2, DIAL.z + 0.08),
-            parent="MinuteHand")
+    # Colliders. Hands: generous boxes; the hour's reaches furthest out so a click on the short hand finds it
+    # first, the minute's runs from the dial through its blade. Each holds its own centre and not the other's.
+    hour_front, minute_back = -0.256, -0.229
+    kit.col("HourHand", (0.044, HOUR_COL_BACK - hour_front, 0.185),
+            (0, (HOUR_COL_BACK + hour_front) / 2, DIAL.z + 0.0525), parent="HourHand")
+    kit.col("MinuteHand", (0.032, minute_back - MINUTE_COL_FRONT, 0.26),
+            (0, (MINUTE_COL_FRONT + minute_back) / 2, DIAL.z + 0.08), parent="MinuteHand")
     knob_front = KNOB_AT.y + knob[-1][1]          # the knob tip
     kit.col("PendulumDoor", (w, yb - knob_front, z1 - z0), (0, (yb + knob_front) / 2, (z0 + z1) / 2),
             parent="PendulumDoor")
@@ -280,6 +284,7 @@ def render():
     dial = DIAL + Vector((0, -0.01, 0))
     shots = ["front", "three_quarter",
              ("dial", dial + Vector((0.12, -0.75, 0.05)), dial, 50),
+             ("hands", DIAL + Vector((0.16, -0.36, 0.07)), DIAL + Vector((-0.04, -0.015, -0.03)), 60),
              ("trunk", Vector((0.0, -0.9, 1.3)), Vector((0.0, -0.12, 1.3)), 50),
              ("side", Vector((1.1, -0.75, 1.75)), Vector((0, -0.12, 1.62)), 35),
              ("low", Vector((0.45, -0.85, 0.97)), Vector((0, -0.12, 1.15)), 35)]

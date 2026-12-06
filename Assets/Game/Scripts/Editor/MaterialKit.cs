@@ -39,6 +39,9 @@ namespace Workshop.EditorTools
             public bool emission_map;
             /// <summary>Kit normal map shared by an entry without maps (kit/&lt;normal&gt;_normal.png), or empty.</summary>
             public string normal;
+            /// <summary>True: surfaces in this material take no shadows (URP Lit's _RECEIVE_SHADOWS_OFF). For the clock
+            /// faces, which room lights graze, so a shadow-map texel smears across the clue. Absent means false.</summary>
+            public bool receive_shadows_off;
         }
 
         [Serializable]
@@ -113,6 +116,8 @@ namespace Workshop.EditorTools
 
             SetCutout(mat, e.cutout);
             SetTransparent(mat, e.transparent);
+            mat.SetFloat("_ReceiveShadows", e.receive_shadows_off ? 0f : 1f);
+            if (e.receive_shadows_off) mat.EnableKeyword("_RECEIVE_SHADOWS_OFF"); else mat.DisableKeyword("_RECEIVE_SHADOWS_OFF");
 
             // Emission stays enabled (black when none) so hover highlights and lamps can light it. URP keeps
             // _EMISSION only while a GI emissive flag is set (BaseShaderGUI.SetMaterialKeywords); RealtimeEmissive

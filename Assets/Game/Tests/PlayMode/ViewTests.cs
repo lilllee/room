@@ -292,8 +292,8 @@ namespace Workshop.Tests
         }
 
         /// <summary>
-        /// The clock close-up shows the whole dial (the 7:40 clue and both hands) and, once the clock opens, the crank on
-        /// its post, on the narrowest (16:10) and the widest (21:9) supported screens.
+        /// The clock close-up shows the whole dial (the 7:40 clue and both hands), the whole case from cornice to base, and,
+        /// once the clock opens, the crank on its post, on the narrowest (16:10) and the widest (21:9) supported screens.
         /// </summary>
         [UnityTest]
         public IEnumerator ClockCloseUp_FramesTheDialAndTheCrank()
@@ -304,6 +304,7 @@ namespace Workshop.Tests
 
             var clock = Object.FindFirstObjectByType<DialPuzzle>();
             var dial = clock.GetComponentsInChildren<Renderer>().Single(r => r.name == "dial").bounds;
+            var clockCase = clock.GetComponentsInChildren<Renderer>().Single(r => r.name == "case").bounds;
             var crank = Object.FindObjectsByType<Pickup>(FindObjectsSortMode.None).Single(p => p.item.id == "crank");
             Assert.IsTrue(crank.gameObject.activeInHierarchy, "the crank shows once the clock opens");
             var crankBounds = crank.GetComponentsInChildren<Renderer>().Select(r => r.bounds)
@@ -319,7 +320,7 @@ namespace Workshop.Tests
                 foreach (float aspect in new[] { 16f / 10f, 21f / 9f })
                 {
                     cam.aspect = aspect;
-                    foreach (var (name, bounds) in new[] { ("dial", dial), ("crank", crankBounds) })
+                    foreach (var (name, bounds) in new[] { ("dial", dial), ("case", clockCase), ("crank", crankBounds) })
                     foreach (var corner in Corners(bounds))
                     {
                         var p = cam.WorldToViewportPoint(corner);

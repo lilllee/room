@@ -238,6 +238,11 @@ namespace Workshop.EditorTools
                 var dialHand = Add<DialHand>(hand.gameObject, "obj.clock_solved");
                 dialHand.owner = dial;
                 dialHand.isHourHand = isHour;
+                // The Sconce grazes the dial from 1.3 m to its left, where a shadow-map texel smears across centimetres:
+                // the hands' shadow came out stair-stepped over the 7:40 clue. (The dial itself takes no shadows:
+                // clock_face's receive_shadows_off in materials.json.)
+                foreach (var blade in hand.GetComponentsInChildren<Renderer>(true))
+                    blade.shadowCastingMode = ShadowCastingMode.Off;
                 // Placeholder blades are thin primitives whose unit boxes are hard to hit; widen them (in the
                 // blade's scale) without changing the look. Model hands bring generous COL_ boxes of their own.
                 if (placeholder)
@@ -293,10 +298,14 @@ namespace Workshop.EditorTools
 
                 Add<Examinable>(Prop(bench.transform, "pocket_watch", new Vector3(-0.28f, 0.93f, -0.42f), art.PocketWatch, new Vector3(0, 20, 0)), "obj.desk");
 
-                var lamp = Prop(bench.transform, "desk_lamp", new Vector3(-0.74f, 0.93f, -0.2f), art.DeskLamp, new Vector3(0, -15, 0));
+                // Turned so the shade faces the work area (pocket watch, music box, note3) from the bench's left end.
+                var lamp = Prop(bench.transform, "desk_lamp", new Vector3(-0.74f, 0.93f, -0.2f), art.DeskLamp, new Vector3(0, -70, 0));
                 Add<Examinable>(lamp, "obj.lamp");
-                var lampLight = Spot("DeskLamp", lamp.transform, new Vector3(0, 0.4f, -0.26f), new Color(1f, 0.7f, 0.42f), 4.5f, 3.2f, 80f);
-                lampLight.transform.LookAt(bench.transform.TransformPoint(new Vector3(-0.05f, 0.9f, -0.5f)));
+                // Out of the shade, along its axis: desk_lamp.py points it 35° forward of straight down (AIM). The wide
+                // reflector shade passes a broad cone, which reaches the music box at the far side of the pool.
+                var lampLight = Spot("DeskLamp", lamp.transform, new Vector3(0, 0.4f, -0.26f), new Color(1f, 0.7f, 0.42f), 4f, 3.2f, 100f);
+                float aim = 35f * Mathf.Deg2Rad;
+                lampLight.transform.localRotation = Quaternion.LookRotation(new Vector3(0, -Mathf.Cos(aim), -Mathf.Sin(aim)));
 
                 var box = Prop(bench.transform, "music_box", new Vector3(0.12f, 0.93f, -0.42f), art.MusicBox, new Vector3(0, -8, 0));
                 var music = Add<ItemUseTarget>(box, "obj.musicbox");
@@ -425,8 +434,8 @@ namespace Workshop.EditorTools
                 Wall("wall_e", east, "wall_n", "wall_s");
                 Wall("wall_s", south, "wall_e", "wall_w");
                 Wall("wall_w", west, "wall_s", "wall_n");
-                // Far enough back for the whole dial and, once the clock opens, the crank on its post.
-                Zoom("zoom_clock", "wall_n", north, new Vector3(1.3f, 1.64f, -1.75f), 0f, 46f);
+                // Far enough back for the whole case, cornice to base, and so the dial and, once the clock opens, the crank.
+                Zoom("zoom_clock", "wall_n", north, new Vector3(1.3f, 1.63f, -2.0f), 0f, 46f);
                 Zoom("zoom_shelf", "wall_e", east, new Vector3(0f, 1.15f, -2.3f), 11f, 46f);
                 Zoom("zoom_desk", "wall_s", south, new Vector3(0f, 1.78f, -1.75f), 34f, 50f);
                 Zoom("zoom_painting", "wall_w", west, new Vector3(-1.3f, 1.65f, -1.05f), 0f, 45f);

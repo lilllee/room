@@ -7,15 +7,20 @@ Blender frame: origin on the floor at the wall, front faces -Y.
 What the game drives (README, props.json):
     Drawer   opened with the small key; RoomBuilder slides it 0.32 m out (-Y). Open-top box: the magnifier and
              note2 lie on its floor (props.json anchors, z 0.745 with the drawer closed); its COL boxes wrap the
-             front, sides, back and floor only. Nothing stands in front of it, and 0.2 m of it stays in its
-             runners at full travel.
+             front, sides, back and floor only. Nothing stands in front of it; at full travel its back is at
+             y -0.57, so 0.145 m of it still rides on the runners (they end at the apron's inner face, -0.7155).
     Anchors  the desk lamp, music box, note3 and pocket watch stand on the top: flat at exactly 0.93 m, no raised
              edges anywhere on it.
 
 Construction: thick walnut top, dark walnut legs, aprons and low stretchers, drawer runners, the drawer (walnut
 front with two turned brass knobs and a brass escutcheon, walnut box), and a board of vertical planks on the wall
-with a shelf of parts boxes, two tool racks (screwdrivers, files) and a hammer on pegs. Bevels 1.5-3 mm on wood.
+with a shelf of parts boxes, two tool racks (screwdrivers, files), and on brass pegs a cross-peen hammer, a pair of
+pliers and a piercing saw. Bevels 1.5-3 mm on wood.
 """
+import math
+
+import bmesh
+
 import kit
 
 ID = "workbench"
@@ -86,6 +91,105 @@ def rack(x0, x1, z, tools):
     return out
 
 
+def plate(name, outline, y0, y1, mat, bevel=0.0003):
+    """A flat part: the closed (x, z) outline between y0 and y1."""
+    bm = bmesh.new()
+    front = [bm.verts.new((x, y0, z)) for x, z in outline]
+    back = [bm.verts.new((x, y1, z)) for x, z in outline]
+    bm.faces.new(front)
+    bm.faces.new(list(reversed(back)))
+    for k in range(len(outline)):
+        n = (k + 1) % len(outline)
+        bm.faces.new((front[k], back[k], back[n], front[n]))
+    kit.bevel_hard_edges(bm, bevel, segments=1)
+    cx = sum(x for x, _ in outline) / len(outline)
+    cz = sum(z for _, z in outline) / len(outline)
+    return kit.from_bmesh(name, bm, mat=mat, origin=(cx, (y0 + y1) / 2, cz))
+
+
+def strip(points):
+    """Outline of a bar along [(x, z, half width)]: left edge up, right edge back down."""
+    left, right = [], []
+    for i, (x, z, w) in enumerate(points):
+        a, b = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
+        tx, tz = b[0] - a[0], b[1] - a[1]
+        ln = math.hypot(tx, tz)
+        nx, nz = -tz / ln, tx / ln
+        left.append((x + nx * w, z + nz * w))
+        right.append((x - nx * w, z - nz * w))
+    return left + right[::-1]
+
+
+def peg(x, z, r=0.006):
+    return kit.cyl("peg", r, 0.05, (x, TOP_BACK - 0.025, z), axis="Y", segments=16, bevel=0.0005, mat="brass")
+
+
+HAMMER_EYE = (0.0, TOP_BACK - 0.03, 1.468)
+HAMMER_HEAD = [(0.011, -0.053), (0.014, -0.050), (0.014, -0.036), (0.011, -0.030), (0.011, -0.013), (0.013, -0.009),
+               (0.013, 0.010), (0.011, 0.016), (0.009, 0.030), (0.0045, 0.045), (0.0015, 0.050)]   # face down, peen up
+HAMMER_HANDLE = [(0.0, 0.0), (0.0085, 0.0), (0.0088, -0.03), (0.0072, -0.065), (0.0076, -0.13), (0.0098, -0.22),
+                 (0.0112, -0.28), (0.0108, -0.30), (0.006, -0.312), (0.0, -0.313)]    # (r, x from the head's end)
+
+
+def hammer():
+    """Cross-peen hammer lying on two pegs: iron head (flat face below, peen above), tapered walnut handle through
+    the eye, its end 0.5 mm proud with an iron wedge."""
+    x, y, z = HAMMER_EYE
+    head = HAMMER_HEAD + [(-hx, hz) for hx, hz in reversed(HAMMER_HEAD)]
+    end = x + 0.0145
+    out = [plate("hammer_head", [(x + hx, z + hz) for hx, hz in head], y + 0.012, y - 0.012, "iron", bevel=0.0006),
+           kit.lathe("hammer_handle", HAMMER_HANDLE, (end, y, z), axis="X", segments=16),
+           kit.box("hammer_wedge", (0.0003, 0.0022, 0.013), (end + 0.00015, y, z), bevel=0, mat="iron")]
+    for px in (-0.20, -0.06):
+        h = px - end
+        r = next(r0 + (r1 - r0) * (h - h0) / (h1 - h0) for (r0, h0), (r1, h1) in zip(HAMMER_HANDLE, HAMMER_HANDLE[1:])
+                 if h1 <= h <= h0)
+        out.append(peg(px, z - r - 0.006))
+    return out
+
+
+PLIERS_PIVOT = (0.33, 1.42)
+PLIERS_HALF = [(0.0015, -0.052, 0.0025), (0.001, -0.035, 0.004), (0.0, -0.012, 0.006), (0.0, 0.0, 0.0085),
+               (-0.004, 0.012, 0.006), (-0.012, 0.04, 0.0048), (-0.021, 0.075, 0.0045), (-0.027, 0.105, 0.0042),
+               (-0.028, 0.112, 0.003)]          # jaw tip to handle end about the pivot
+
+
+def pliers():
+    """Pliers hung jaws down, the peg in the crotch of the handles: two iron halves riveted at the pivot."""
+    px, pz = PLIERS_PIVOT
+    out = []
+    for k, sx in enumerate((1, -1)):
+        pts = [(px + sx * x, pz + z, w) for x, z, w in PLIERS_HALF]
+        y0 = TOP_BACK - 0.018 - 0.0035 * k
+        out.append(plate("pliers_half", strip(pts), y0, y0 - 0.0035, "iron"))
+    out.append(kit.cyl("pliers_rivet", 0.0035, 0.008, (px, TOP_BACK - 0.0255, pz), axis="Y", segments=12,
+                       bevel=0.0004, mat="brass"))
+    out.append(peg(px, pz + 0.035, r=0.0055))
+    return out
+
+
+SAW_AT = (0.66, TOP_BACK - 0.03, 1.30)          # x of the blade, y, z of the handle's top
+SAW_HANDLE = [(0.0, 0.0), (0.0065, 0.0), (0.0085, -0.012), (0.011, -0.045), (0.0115, -0.075), (0.0095, -0.095),
+              (0.0, -0.10)]
+
+
+def piercing_saw():
+    """A clockmaker's piercing saw hung by its frame: square iron frame, blade between two clamps, walnut handle."""
+    x, y, z = SAW_AT
+    sq = [(-0.003, -0.003), (0.003, -0.003), (0.003, 0.003), (-0.003, 0.003)]
+    out = [kit.moulding(sq, [(x, y, z + 0.20), (x + 0.085, y, z + 0.20), (x + 0.085, y, z + 0.035), (x, y, z + 0.035)],
+                        name="saw_frame", mat="iron", up=(0, -1, 0)),
+           kit.box("saw_blade", (0.0012, 0.0005, 0.15), (x, y, z + 0.1175), bevel=0, mat="iron"),
+           kit.cyl("saw_ferrule", 0.006, 0.012, (x, y, z + 0.026), segments=16, bevel=0.0004, mat="brass"),
+           kit.lathe("saw_handle", SAW_HANDLE, (x, y, z + 0.020), segments=16)]
+    for cz in (z + 0.039, z + 0.196):
+        out.append(kit.box("saw_clamp", (0.012, 0.01, 0.014), (x, y, cz), bevel=0.0005, segments=1, mat="iron"))
+        out.append(kit.cyl("saw_screw", 0.004, 0.005, (x, y - 0.0075, cz), axis="Y", segments=12, bevel=0.0004,
+                           mat="brass"))
+    out.append(peg(x + 0.045, z + 0.197 - 0.006))
+    return out
+
+
 def build():
     kit.root(ID)
     body = [kit.box("top", (2 * TOP_X, TOP_BACK - TOP_FRONT, TOP_T), (0, (TOP_BACK + TOP_FRONT) / 2, TOP_Z - TOP_T / 2),
@@ -144,14 +248,7 @@ def build():
                                       for i in range(6)])
     body += rack(0.12, 0.52, 1.22, [(0.16 + 0.1 * i, file_handle, (0.016 - 0.002 * i, 0.004, 0.17 - 0.015 * i))
                                     for i in range(4)])
-    for x in (-0.20, -0.06):
-        body.append(kit.cyl("peg", 0.006, 0.05, (x, TOP_BACK - 0.025, 1.45), axis="Y", segments=16, bevel=0.0005,
-                            mat="brass"))
-    handle_z = 1.45 + 0.006 + 0.012
-    hammer = [(0.0, 0.0), (0.011, 0.0), (0.012, -0.03), (0.011, -0.15), (0.009, -0.24), (0.0105, -0.29), (0.0, -0.30)]
-    body.append(kit.lathe("hammer_handle", hammer, (0.0, TOP_BACK - 0.03, handle_z), axis="X", segments=16))
-    body.append(kit.box("hammer_head", (0.026, 0.024, 0.10), (0.012, TOP_BACK - 0.03, handle_z + 0.012), bevel=0.0015,
-                        mat="iron"))
+    body += hammer() + pliers() + piercing_saw()
     kit.join("bench", body)
 
     drawer()
@@ -176,6 +273,7 @@ def render():
     paths = kit.render(ID, shots=("front", "three_quarter",
                                   ("top", desk + kit.Vector((0.0, -1.1, 0.9)), desk, 35),
                                   ("tools", kit.Vector((0.2, -2.0, 1.55)), kit.Vector((-0.1, 0.0, 1.45)), 35),
+                                  ("hanging", kit.Vector((0.25, -0.85, 1.6)), kit.Vector((0.2, -0.03, 1.42)), 40),
                                   ("under", kit.Vector((0.9, -1.6, 0.3)), kit.Vector((0.3, -0.4, 0.45)), 35)))
     bpy.data.objects["Drawer"].location.y -= 0.32
     bpy.context.view_layer.update()

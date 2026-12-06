@@ -49,9 +49,13 @@ namespace Workshop.EditorTools
             Set(so, "m_AdditionalLightsRenderingMode", 1);          // per pixel
             Set(so, "m_AdditionalLightsPerObjectLimit", 8);
             Set(so, "m_AdditionalLightShadowsSupported", true);
-            Set(so, "m_AdditionalLightsShadowmapResolution", 2048);
+            // Room01's five shadow-casting lights need 15 maps (a point light takes six); 4096² holds them all at the
+            // High tier (1024²). In 2048² URP halves every map and thin casters near their receivers (the clock hands
+            // and bezel on the dial) throw stair-stepped shadows.
+            Set(so, "m_AdditionalLightsShadowmapResolution", 4096);
             Set(so, "m_MainLightShadowsSupported", true);
             Set(so, "m_SoftShadowsSupported", true);
+            Set(so, "m_SoftShadowQuality", (int)SoftShadowQuality.High);
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(pipeline);
             return pipeline;

@@ -191,7 +191,7 @@
    "metallic": 0,
    "smoothness": 0,
    "maps": false,
-   "emission": [1.4, 1.6, 2.0],
+   "emission": [0.55, 0.7, 1.0],
    "shadows": false,
    "transparent": false,
    "texture": "",
@@ -393,7 +393,8 @@
    "texture": "clock_face",
    "cutout": false,
    "emission_map": false,
-   "normal": ""
+   "normal": "",
+   "receive_shadows_off": true
   },
   {
    "name": "bulb",

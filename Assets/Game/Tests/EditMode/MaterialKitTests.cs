@@ -190,6 +190,19 @@ namespace Workshop.Tests
         }
 
         [Test]
+        public void Apply_ReceiveShadowsOff_FollowsTheTableField()
+        {
+            WriteTable(Row("clock_face").Replace("\"cutout\":false", "\"cutout\":false,\"receive_shadows_off\":true"), Row("walnut"));
+            ApplyOverExisting();
+            var face = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/clock_face.mat");
+            var wood = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/walnut.mat");
+            Assert.AreEqual(0f, face.GetFloat("_ReceiveShadows"));
+            Assert.IsTrue(face.IsKeywordEnabled("_RECEIVE_SHADOWS_OFF"), "URP Lit skips shadow sampling only under this keyword");
+            Assert.AreEqual(1f, wood.GetFloat("_ReceiveShadows"), "a row without the field receives shadows");
+            Assert.IsFalse(wood.IsKeywordEnabled("_RECEIVE_SHADOWS_OFF"));
+        }
+
+        [Test]
         public void Apply_EmissionMap_FollowsTheTableField()
         {
             var lit = Row("symbol_star").Replace("\"texture\":\"\"", "\"texture\":\"symbol_star\"")
