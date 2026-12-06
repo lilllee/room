@@ -136,8 +136,7 @@ namespace Workshop.EditorTools
         {
             string path = $"{artRoot}/{folder}/{id}.prefab";
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            bool isPlaceholder = prefab != null && AssetDatabase.GetLabels(prefab).Contains(PlaceholderLabel);
-            if (prefab == null || (rebuildPlaceholders && isPlaceholder))
+            if (prefab == null || (rebuildPlaceholders && HasPlaceholderLabel(prefab)))
                 prefab = SavePlaceholder(path, id, placeholder);
 
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
@@ -158,6 +157,14 @@ namespace Workshop.EditorTools
             AssetDatabase.SetLabels(prefab, new[] { PlaceholderLabel });
             return prefab;
         }
+
+        /// <summary>True when an instance made by <see cref="Art"/> comes from a generated placeholder prefab; model
+        /// art (PropModels) and hand-made replacements carry no placeholder label.</summary>
+        public static bool IsPlaceholder(GameObject artInstance) =>
+            HasPlaceholderLabel(PrefabUtility.GetCorrespondingObjectFromSource(artInstance));
+
+        static bool HasPlaceholderLabel(UnityEngine.Object asset) =>
+            asset != null && AssetDatabase.GetLabels(asset).Contains(PlaceholderLabel);
 
         /// <summary>Finds a named moving part inside an art instance, warning when replacement art lacks it.</summary>
         public static Transform Part(GameObject art, string name)

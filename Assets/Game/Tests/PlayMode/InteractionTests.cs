@@ -283,6 +283,57 @@ namespace Workshop.Tests
             Object.DestroyImmediate(room);
         }
 
+        static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
+
+        /// <summary>The emission a material slot renders with: a per-material property block replaces the renderer's.</summary>
+        static Color SlotEmission(Renderer renderer, int index)
+        {
+            var block = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(block, index);
+            if (block.isEmpty)
+                renderer.GetPropertyBlock(block);
+            return block.HasColor(EmissionColor) ? block.GetColor(EmissionColor)
+                : renderer.sharedMaterials[index].GetColor(EmissionColor);
+        }
+
+        static void AssertColor(Color expected, Color actual, string message)
+        {
+            Assert.AreEqual(expected.r, actual.r, 1e-4f, message + $" (expected {expected}, got {actual})");
+            Assert.AreEqual(expected.g, actual.g, 1e-4f, message + $" (expected {expected}, got {actual})");
+            Assert.AreEqual(expected.b, actual.b, 1e-4f, message + $" (expected {expected}, got {actual})");
+        }
+
+        [UnityTest]
+        public IEnumerator Highlight_MultiMaterialRenderer_KeepsEachSlotsEmission()
+        {
+#if UNITY_EDITOR
+            var walnut = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Game/Art/Materials/walnut.mat");
+            var bulb = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Game/Art/Materials/bulb.mat");
+#else
+            Material walnut = null, bulb = null;
+            Assert.Ignore("loads the kit materials through the editor's AssetDatabase");
+#endif
+            Assert.IsNotNull(walnut);
+            Assert.IsNotNull(bulb);
+            var walnutGlow = walnut.GetColor(EmissionColor);
+            var bulbGlow = bulb.GetColor(EmissionColor);
+            Assert.Greater(bulbGlow.maxColorComponent, 1f, "the bulb material glows");
+
+            // One renderer, two slots: a lamp shade in walnut around its glowing bulb.
+            var renderer = Spawn<MeshRenderer>("Lamp");
+            renderer.sharedMaterials = new[] { walnut, bulb };
+            var highlight = renderer.gameObject.AddComponent<Highlight>();
+            yield return null;
+
+            highlight.Set(true);
+            Assert.Greater(SlotEmission(renderer, 0).r, walnutGlow.r, "hovering brightens the walnut slot");
+            Assert.Greater(SlotEmission(renderer, 1).r, bulbGlow.r, "hovering brightens the bulb from its own glow");
+
+            highlight.Set(false);
+            AssertColor(walnutGlow, SlotEmission(renderer, 0), "slot 0 returns to walnut's emission");
+            AssertColor(bulbGlow, SlotEmission(renderer, 1), "slot 1 keeps the bulb's emission after the hover");
+        }
+
         [UnityTest]
         public IEnumerator Examinable_AfterChangeFlag_ShowsChangedDescription()
         {

@@ -15,6 +15,7 @@ namespace Workshop.Interaction
 
         Renderer[] renderers;
         MaterialPropertyBlock block;
+        readonly List<Material> materials = new();
 
         void Awake()
         {
@@ -29,16 +30,25 @@ namespace Workshop.Interaction
             renderers = renderers.Where(r => !skip.Contains(r)).ToArray();
         }
 
+        /// <summary>Adds the boost to each material slot's own emission (a glowing bulb next to wood stays a bulb),
+        /// or restores it.</summary>
         public void Set(bool on)
         {
             foreach (var r in renderers)
             {
-                if (r == null || r.sharedMaterial == null || !r.sharedMaterial.HasProperty(EmissionColor))
+                if (r == null)
                     continue;
-                Color baseColor = r.sharedMaterial.GetColor(EmissionColor);
-                r.GetPropertyBlock(block);
-                block.SetColor(EmissionColor, on ? baseColor + Boost : baseColor);
-                r.SetPropertyBlock(block);
+                r.GetSharedMaterials(materials);
+                for (int i = 0; i < materials.Count; i++)
+                {
+                    var material = materials[i];
+                    if (material == null || !material.HasProperty(EmissionColor))
+                        continue;
+                    Color baseColor = material.GetColor(EmissionColor);
+                    r.GetPropertyBlock(block, i);
+                    block.SetColor(EmissionColor, on ? baseColor + Boost : baseColor);
+                    r.SetPropertyBlock(block, i);
+                }
             }
         }
     }

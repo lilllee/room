@@ -46,7 +46,10 @@ namespace Workshop.EditorTools
 
         static string ProjectRoot => Directory.GetParent(Application.dataPath).FullName;
 
-        public static IReadOnlyDictionary<string, Entry> Load() => Load(Path.Combine(ProjectRoot, DefaultTablePath));
+        /// <summary>Absolute path of tools/blender/kit/materials.json.</summary>
+        public static string TablePath => Path.Combine(ProjectRoot, DefaultTablePath);
+
+        public static IReadOnlyDictionary<string, Entry> Load() => Load(TablePath);
 
         public static IReadOnlyDictionary<string, Entry> Load(string tablePath) =>
             JsonUtility.FromJson<Table>(File.ReadAllText(tablePath)).materials.ToDictionary(e => e.name);
@@ -55,7 +58,7 @@ namespace Workshop.EditorTools
             !Load().TryGetValue(materialName, out var entry) || entry.shadows;
 
         /// <summary>Batch entry point: rewrites every material from the table.</summary>
-        public static void Apply() => Apply(Path.Combine(ProjectRoot, DefaultTablePath), DefaultKitDir, DefaultMaterialsDir);
+        public static void Apply() => Apply(TablePath, DefaultKitDir, DefaultMaterialsDir);
 
         public static void Apply(string tablePath, string kitDir, string materialsDir)
         {

@@ -51,6 +51,9 @@ namespace Workshop.EditorTools
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var builder = new Builder(new ArtKit(options.ArtRoot, options.RebuildPlaceholders));
             builder.Run();
+            // RoomArt's placeholder materials share their names with the kit and rebuildPlaceholders rewrites them;
+            // the table always wins, so it runs after every material the build made.
+            MaterialKit.Apply(MaterialKit.TablePath, MaterialKit.DefaultKitDir, $"{options.ArtRoot}/Materials");
 
             Directory.CreateDirectory(Path.GetDirectoryName(options.ScenePath));
             EditorSceneManager.SaveScene(scene, options.ScenePath);
@@ -214,8 +217,9 @@ namespace Workshop.EditorTools
                 dial.solvedText = ContentBuilder.Text("obj.clock_solved");
                 dial.hourHand = Part(ArtOf(clock), "HourHand");
                 dial.minuteHand = Part(ArtOf(clock), "MinuteHand");
-                Hand(dial, dial.hourHand, true);
-                Hand(dial, dial.minuteHand, false);
+                bool placeholderHands = IsPlaceholder(ArtOf(clock));
+                Hand(dial, dial.hourHand, true, placeholderHands);
+                Hand(dial, dial.minuteHand, false, placeholderHands);
                 // Pose the hands at the stopped time so the scene reads correctly before play.
                 if (dial.hourHand != null) dial.hourHand.localRotation = Quaternion.Euler(0, 0, -(dial.startHour + dial.startMinute / 60f) * 30f);
                 if (dial.minuteHand != null) dial.minuteHand.localRotation = Quaternion.Euler(0, 0, -dial.startMinute * 6f);
@@ -228,15 +232,17 @@ namespace Workshop.EditorTools
                 Prop(north, "sconce", new Vector3(0f, 1.95f, 0), art.Sconce);
             }
 
-            static void Hand(DialPuzzle dial, Transform hand, bool isHour)
+            static void Hand(DialPuzzle dial, Transform hand, bool isHour, bool placeholder)
             {
                 if (hand == null) return;
                 var dialHand = Add<DialHand>(hand.gameObject, "obj.clock_solved");
                 dialHand.owner = dial;
                 dialHand.isHourHand = isHour;
-                // Thin blades are hard to hit; widen their click area without changing the look.
-                foreach (var box in hand.GetComponentsInChildren<BoxCollider>())
-                    box.size = new Vector3(isHour ? 2.5f : 3.5f, 1.1f, 2f);
+                // Placeholder blades are thin primitives whose unit boxes are hard to hit; widen them (in the
+                // blade's scale) without changing the look. Model hands bring generous COL_ boxes of their own.
+                if (placeholder)
+                    foreach (var box in hand.GetComponentsInChildren<BoxCollider>())
+                        box.size = new Vector3(isHour ? 2.5f : 3.5f, 1.1f, 2f);
             }
 
             void EastWall()
