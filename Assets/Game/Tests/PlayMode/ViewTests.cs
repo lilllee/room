@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -182,5 +184,78 @@ namespace Workshop.Tests
             yield return new WaitForFixedUpdate();
             Assert.AreSame(pickup, input.TargetAt(center));
         }
+    }
+
+    /// <summary>View tests that need the real room scene rather than a hand-built one.</summary>
+    public class ViewTestsInRoom : RoomSceneFixture
+    {
+        /// <summary>
+        /// Flags that open the room's containers (drawer, painting, clock case, music box, safe). Interactables that sit
+        /// inside one are only reachable once it is open, so any that cannot be hit in the opening state are tried
+        /// again with these set. The door is left out: opening it ends the game.
+        /// </summary>
+        static readonly string[] ContainerFlags = { "p1_books", "p2_drawer", "p3_painting", "p4_clock", "p5_musicbox", "p6_safe" };
+
+        [UnityTest]
+        public IEnumerator EveryInteractable_IsHittableFromItsView()
+        {
+            yield return null;
+            var input = Object.FindFirstObjectByType<InteractionController>();
+            var views = Object.FindObjectsByType<ViewPoint>(FindObjectsSortMode.None).OrderBy(v => v.id).ToArray();
+            Assert.Greater(views.Length, 4, "the room has wall and zoom views");
+
+            var all = Object.FindObjectsByType<Interactable>(FindObjectsSortMode.None);
+            Assert.Greater(all.Length, 20, "the room has its interactables");
+
+            // State 1: the room as it opens. Whatever is hittable here is done.
+            var pending = all.Where(i => TryViews(input, views, i) == null).ToList();
+
+            // State 2: containers open, for what sits inside them or only appears once something is solved.
+            // Anything that was hidden at the start (inactive) is found now and must be hittable too.
+            foreach (var flag in ContainerFlags)
+                Session.State.SetFlag(flag);
+            yield return new WaitForSeconds(Object.FindObjectsByType<FlagMotion>(FindObjectsSortMode.None).Max(m => m.duration) + 0.2f);
+            var done = new HashSet<Interactable>(all.Except(pending));
+            pending = Object.FindObjectsByType<Interactable>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                .Where(i => !done.Contains(i) && TryViews(input, views, i) == null).ToList();
+
+            Assert.IsEmpty(pending, "interactables no view can click, in the opening state or with every container open:\n"
+                + string.Join("\n", pending.Select(i => $"  {PathOf(i.transform)} (active={i.isActiveAndEnabled}, colliders={i.GetComponentsInChildren<Collider>().Count(c => c.enabled)}); tried {string.Join(", ", views.Select(v => v.id))}")));
+        }
+
+        /// <summary>The first view whose camera lands a click on <paramref name="target"/> at one of its colliders' sample points.</summary>
+        string TryViews(InteractionController input, IEnumerable<ViewPoint> views, Interactable target)
+        {
+            var cam = Views.cam;
+            var pose = (cam.transform.position, cam.transform.rotation, cam.fieldOfView);
+            try
+            {
+                Physics.SyncTransforms();
+                foreach (var view in views)
+                {
+                    if (target.zoomView == view.id)
+                        continue;
+                    cam.transform.SetPositionAndRotation(view.transform.position, view.transform.rotation);
+                    cam.fieldOfView = view.fov;
+                    foreach (var collider in target.GetComponentsInChildren<Collider>().Where(c => c.enabled))
+                    foreach (var world in ClickSampling.SamplePoints(collider))
+                    {
+                        var screen = cam.WorldToScreenPoint(world);
+                        if (screen.z <= 0 || screen.x < 0 || screen.y < 0 || screen.x > Screen.width || screen.y > Screen.height)
+                            continue;
+                        if (input.TargetAt(screen, view.id) == target)
+                            return view.id;
+                    }
+                }
+                return null;
+            }
+            finally
+            {
+                cam.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                cam.fieldOfView = pose.fieldOfView;
+            }
+        }
+
+        static string PathOf(Transform t) => t.parent == null ? t.name : PathOf(t.parent) + "/" + t.name;
     }
 }
