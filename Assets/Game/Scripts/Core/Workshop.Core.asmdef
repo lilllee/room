@@ -1,0 +1,6 @@
+{
+    "name": "Workshop.Core",
+    "rootNamespace": "Workshop.Core",
+    "references": [],
+    "autoReferenced": true
+}

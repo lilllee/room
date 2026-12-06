@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Batch-mode wrapper for the Unity editor.
+#   tools/unity.sh test <EditMode|PlayMode> [filter]
+#   tools/unity.sh run <Namespace.Class.Method>
+#   tools/unity.sh build <mac|win>
+set -uo pipefail
+
+UNITY="${UNITY:-/Applications/Unity/Hub/Editor/6000.6.12f1/Unity.app/Contents/MacOS/Unity}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LOGS="$ROOT/Logs"
+mkdir -p "$LOGS"
+
+cmd="${1:-}"; shift || true
+
+case "$cmd" in
+  test)
+    platform="${1:?platform: EditMode or PlayMode}"
+    filter="${2:-}"
+    results="$LOGS/$platform-results.xml"
+    rm -f "$results"
+    args=(-batchmode -projectPath "$ROOT" -runTests -testPlatform "$platform"
+          -testResults "$results" -logFile "$LOGS/$platform.log")
+    [ -n "$filter" ] && args+=(-testFilter "$filter")
+    "$UNITY" "${args[@]}"
+    rc=$?
+    if [ ! -f "$results" ]; then
+      echo "No test results (exit $rc). Compile errors:"
+      grep -E "error CS[0-9]+" "$LOGS/$platform.log" | sort -u | head -20
+      exit 1
+    fi
+    summary=$(grep -m1 -o '<test-run[^>]*>' "$results")
+    attr() { printf '%s' "$summary" | sed -n "s/.* $1=\"\([^\"]*\)\".*/\1/p"; }
+    grep -B1 -A6 'result="Failed"' "$results" | grep -E '<test-case|<message>' \
+      | sed -E 's/.*fullname="([^"]*)".*/FAILED: \1/; s/.*<message><!\[CDATA\[(.*)/  \1/' | head -40
+    echo "Passed: $(attr passed) Failed: $(attr failed) Skipped: $(attr skipped) Total: $(attr total)"
+    [ "$(attr failed)" = "0" ] && [ "$rc" -eq 0 ]
+    ;;
+  run)
+    method="${1:?method}"
+    log="$LOGS/run-${method##*.}.log"
+    "$UNITY" -batchmode -quit -projectPath "$ROOT" -executeMethod "$method" -logFile "$log"
+    rc=$?
+    if [ $rc -ne 0 ]; then
+      echo "FAILED ($rc): $method"
+      grep -E "error CS[0-9]+|Exception|Error:" "$log" | sort -u | head -30
+    else
+      echo "OK: $method"
+    fi
+    exit $rc
+    ;;
+  build)
+    target="${1:?mac or win}"
+    case "$target" in
+      mac) exec "$0" run Workshop.EditorTools.BuildScript.BuildMac ;;
+      win) exec "$0" run Workshop.EditorTools.BuildScript.BuildWindows ;;
+      *) echo "unknown target: $target"; exit 2 ;;
+    esac
+    ;;
+  *)
+    echo "usage: tools/unity.sh test <EditMode|PlayMode> [filter] | run <Method> | build <mac|win>"
+    exit 2
+    ;;
+esac

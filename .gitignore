@@ -26,3 +26,4 @@ crashlytics-build.properties
 # Tooling
 .omc/
 .superpowers/
+*.slnx

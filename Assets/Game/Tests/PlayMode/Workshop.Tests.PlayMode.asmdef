@@ -1,0 +1,16 @@
+{
+    "name": "Workshop.Tests.PlayMode",
+    "rootNamespace": "Workshop.Tests",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Workshop.Core",
+        "Workshop.Runtime",
+        "Unity.InputSystem",
+        "Unity.Localization"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}
