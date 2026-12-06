@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -42,6 +43,26 @@ namespace Workshop.Tests
             FileAssert.Exists(tune, "every capture run includes the tune shot");
             CollectionAssert.AreNotEqual(File.ReadAllBytes(desk), File.ReadAllBytes(tune),
                 "the tune shot shows the inserted crank and a lit symbol, unlike the plain desk view");
+        }
+
+        [Test]
+        public void Capture_AddsTheOpenShots_EachContainerCloseUpWithItsPuzzleSolved()
+        {
+            CollectionAssert.AreEquivalent(
+                new[] { "zoom_shelf_open", "zoom_desk_open", "zoom_clock_open", "zoom_safe_open" },
+                ViewCapture.OpenShots.Select(s => s.Shot), "the bookshelf panel, drawer, clock case and safe each get an open shot");
+            RoomBuilder.Build(new RoomBuilder.Options(ArtRoot, ScenePath));
+
+            ViewCapture.Capture(ScenePath, OutDir, 320, 180);
+
+            foreach (var (shot, view, flag) in ViewCapture.OpenShots)
+            {
+                string closed = Path.Combine(OutDir, view + ".png");
+                string open = Path.Combine(OutDir, shot + ".png");
+                FileAssert.Exists(open, "every capture run includes the open shots");
+                CollectionAssert.AreNotEqual(File.ReadAllBytes(closed), File.ReadAllBytes(open),
+                    $"{shot} shows {view} with {flag} set: the part moved and the items inside it shown");
+            }
         }
     }
 }
