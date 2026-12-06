@@ -28,7 +28,7 @@
 | `bookshelf` | `Book_sun`, `Book_wave`, `Book_tree`, `Book_moon` | 단서 책 4권입니다. 누르면 안쪽(+Z)으로 3cm 들어갑니다. |
 | `bookshelf` | `Panel` | 책 퍼즐을 풀면 안쪽으로 30cm 밀려 들어가는 비밀칸 판자입니다. |
 | `workbench` | `Drawer` | 작은 열쇠로 여는 서랍입니다. 앞쪽(-Z)으로 32cm 나옵니다. 위가 뚫린 상자 형태여야 합니다. |
-| `music_box` | `Lamp0` ~ `Lamp3` | ★ ● ▲ ■ 순서의 기호입니다. 재질에 Emission이 켜져 있어야 빛납니다. |
+| `music_box` | `Lamp0` ~ `Lamp3` | ★ ● ▲ ■ 순서의 기호입니다(왼쪽부터). 부위 안에서 `symbol_*` 머티리얼을 쓰는 렌더러 하나가 빛나므로, 그 머티리얼의 Emission이 켜져 있어야 합니다. |
 | `music_box` | `Crank` | 손잡이를 꽂았을 때 보이는 모습입니다. |
 | `painting` | `Canvas`, `Lens` | `Canvas`는 돋보기를 쓰는 대상입니다. `Lens`는 '10:15'가 확대되어 보이는 원판입니다. |
 | `safe` | `Door`, `Dial0` ~ `Dial3`, `Handle` | 다이얼은 로컬 X축으로 90°씩 돌아갑니다. 면 k(0~3)에는 ★ ● ▲ ■ 중 k번째 기호가 정면에 오도록 붙입니다. |
@@ -39,6 +39,22 @@
 - **풍경화:** 오른쪽 아래 구석의 아주 작은 글씨 '10:15'(`Textures/painting.png`)
 - **오르골 뚜껑과 금고 다이얼:** ★ ● ▲ ■ 기호
 - **벽시계 시작 시각:** 7시 40분
+
+## Blender로 다시 만들기
+
+Blender로 만든 소품은 `tools/blender/props/<id>.py` 스크립트 하나에서 나옵니다. 모델을 고친 뒤에는 아래 순서로 다시 만듭니다.
+
+```
+tools/blender/run.sh <id> build check export render
+tools/unity.sh run Workshop.EditorTools.PropModels.Build
+tools/unity.sh run Workshop.EditorTools.RoomBuilder.Build
+```
+
+1. `run.sh`는 화면 없는 Blender에서 모델을 만들고, 자기 검사(`check`)를 통과할 때만 `Models/<id>.fbx`로 내보냅니다. 미리보기는 `tools/blender/out/<id>/`에 저장됩니다.
+2. `PropModels.Build`는 재질표대로 `Materials`를 맞춘 뒤 모델마다 `Props/<id>.prefab`(벽과 바닥은 `Room/room_shell.prefab`, 쪽지는 `note.fbx` 하나로 `note1`~`note4`)을 다시 만듭니다. 모델의 `COL_` 상자는 BoxCollider가 되고, 이 프리팹에는 `placeholder` 라벨이 붙지 않습니다.
+3. `RoomBuilder.Build`로 방을 다시 생성합니다.
+
+크기, 부위 피벗, 다른 소품이 올라가는 자리는 `tools/blender/spec/props.json`에, 재질 이름은 `tools/blender/kit/materials.json`에 있습니다. 스타일과 공용 모듈(`tools/blender/kit`) 사용법은 `tools/blender/props/music_box.py`를 기준으로 합니다. Unity 배치 실행은 에디터가 닫혀 있을 때만 합니다.
 
 ## 임시 외형 다시 만들기
 

@@ -873,9 +873,9 @@ def _export_matrices(r, objs):
 
 def export(prop_id, out_dir=None):
     """Write the root and everything under it to <out_dir>/<prop_id>.fbx (default Assets/Game/Art/Models) with
-    the binding FBX settings from tools/blender/music_box.py. Ngons are triangulated first (tangent space). Unity
-    imports the result in the prop frame with every part at its pivot (see _export_matrices); the scene is left as
-    it was."""
+    the binding FBX settings (EXPORT_AXES, bake_space_transform, FBX_SCALE_ALL); props export only through here.
+    Ngons are triangulated first (tangent space). Unity imports the result in the prop frame with every part at its
+    pivot (see _export_matrices); the scene is left as it was."""
     out_dir = out_dir or MODELS_DIR
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, prop_id + ".fbx")

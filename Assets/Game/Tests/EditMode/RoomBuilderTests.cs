@@ -107,6 +107,64 @@ namespace Workshop.Tests
             AssertNear(new Vector3(0f, 0.07f, -0.01f), hour.center, "the model's own box is left as modelled");
         }
 
+        static readonly string[] SymbolKinds = { "star", "circle", "triangle", "square" };
+
+        /// <summary>MusicBoxDisplay lights Lamp0..Lamp3 (★ ● ▲ ■) through these renderers: each the symbol decal.</summary>
+        static void AssertSymbolLamps()
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            var display = Object.FindFirstObjectByType<MusicBoxDisplay>();
+            Assert.AreEqual(4, display.symbolLamps.Length);
+            for (int i = 0; i < 4; i++)
+            {
+                var lamp = display.symbolLamps[i];
+                Assert.IsNotNull(lamp, $"Lamp{i} resolves to a renderer");
+                Assert.AreEqual("symbol_" + SymbolKinds[i], lamp.sharedMaterial.name, $"Lamp{i} is the {SymbolKinds[i]} decal");
+            }
+        }
+
+        [Test]
+        public void Build_PlaceholderMusicBox_LightsTheSymbolDecals()
+        {
+            Build();
+
+            AssertSymbolLamps();
+        }
+
+        [Test]
+        public void Build_ModelMusicBox_LightsTheSymbolDecalsNotTheirRims()
+        {
+            // Model art: each LampN is an empty part holding a brass rim and, after it, the symbol decal.
+            AssetDatabase.Refresh();
+            var brass = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            AssetDatabase.CreateAsset(brass, Temp + "/brass.mat");
+            var box = new GameObject("music_box");
+            for (int i = 0; i < 4; i++)
+            {
+                var lamp = new GameObject("Lamp" + i);
+                lamp.transform.SetParent(box.transform, false);
+                lamp.transform.localPosition = new Vector3(-0.084f + i * 0.056f, 0.123f, 0f);
+                var symbol = new Material(brass);
+                AssetDatabase.CreateAsset(symbol, $"{Temp}/symbol_{SymbolKinds[i]}.mat");
+                foreach (var (child, material) in new[] { ("rim", brass), ("symbol", symbol) })
+                {
+                    var mesh = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    mesh.name = child;
+                    Object.DestroyImmediate(mesh.GetComponent<Collider>());
+                    mesh.transform.SetParent(lamp.transform, false);
+                    mesh.GetComponent<MeshRenderer>().sharedMaterial = material;
+                }
+            }
+            var body = new GameObject("body").AddComponent<BoxCollider>();
+            body.transform.SetParent(box.transform, false);
+            PrefabUtility.SaveAsPrefabAsset(box, ArtRoot + "/Props/music_box.prefab");
+            Object.DestroyImmediate(box);
+
+            Build();
+
+            AssertSymbolLamps();
+        }
+
         [Test]
         public void Build_CreatesPlaceholderArt_AndWiresEveryPuzzle()
         {

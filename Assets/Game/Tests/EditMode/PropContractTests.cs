@@ -1,0 +1,204 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using Workshop.EditorTools;
+
+namespace Workshop.Tests
+{
+    /// <summary>
+    /// What every model-art prefab (PropModels.Build from tools/blender) keeps to: the README's moving parts, a
+    /// collider of their own on each, its tools/blender/spec/props.json size and triangle budget, and kit materials
+    /// only. Placeholder prefabs are left out, so the sources only hold the props already replaced.
+    /// </summary>
+    public class PropContractTests
+    {
+        const string ArtRoot = RoomBuilder.DefaultArtRoot;
+        const string MusicBox = ArtRoot + "/Props/music_box.prefab";
+        // tools/blender/kit check's limits: outer size within 10 %; on an axis the placeholder made thinner than
+        // 3 cm the model may be any thinner and at most max(10 %, 2 mm) thicker.
+        const float SizeTolerance = 0.10f;
+        const float ThinAxis = 0.03f;
+        const float ThinOver = 0.002f;
+        const int BudgetSmall = 5000, BudgetLarge = 20000, BudgetRoom = 250000;
+        const string RoomShell = "room_shell";
+
+        /// <summary>The moving parts the game drives, by prefab (Assets/Game/Art/README.md).</summary>
+        public static readonly IReadOnlyDictionary<string, string[]> Parts = new Dictionary<string, string[]>
+        {
+            ["door"] = new[] { "Door" },
+            ["wall_clock"] = new[] { "HourHand", "MinuteHand", "PendulumDoor" },
+            ["bookshelf"] = new[] { "Book_sun", "Book_wave", "Book_tree", "Book_moon", "Panel" },
+            ["workbench"] = new[] { "Drawer" },
+            ["music_box"] = new[] { "Lamp0", "Lamp1", "Lamp2", "Lamp3", "Crank" },
+            ["painting"] = new[] { "Canvas", "Lens" },
+            ["safe"] = new[] { "Door", "Dial0", "Dial1", "Dial2", "Dial3", "Handle" },
+        };
+
+        /// <summary>The symbol textures in Symbols.All order: ★ ● ▲ ■.</summary>
+        static readonly string[] SymbolKinds = { "star", "circle", "triangle", "square" };
+
+        static JObject spec;
+
+        /// <summary>Every prefab in Art/Props and Art/Room without the placeholder label.</summary>
+        public static IEnumerable<string> ModelPrefabs() =>
+            AssetDatabase.FindAssets("t:Prefab", new[] { ArtRoot + "/Props", ArtRoot + "/Room" })
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Where(path => !AssetDatabase.GetLabels(AssetDatabase.LoadAssetAtPath<GameObject>(path))
+                    .Contains(ArtKit.PlaceholderLabel))
+                .OrderBy(path => path, System.StringComparer.Ordinal);
+
+        static GameObject Load(string path)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            Assert.IsNotNull(prefab, $"no prefab at {path}");
+            return prefab;
+        }
+
+        static string Id(string path) => Path.GetFileNameWithoutExtension(path);
+
+        static JToken Spec(string path)
+        {
+            spec ??= JObject.Parse(File.ReadAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", PropSpec.SpecPath))));
+            var entry = spec[Id(path)];
+            Assert.IsNotNull(entry, $"{PropSpec.SpecPath} has no entry '{Id(path)}'");
+            return entry;
+        }
+
+        static Transform Find(GameObject prefab, string name) =>
+            prefab.GetComponentsInChildren<Transform>(true).SingleOrDefault(t => t.name == name);
+
+        /// <summary>The nearest README part at or above <paramref name="t"/>, or null for the body.</summary>
+        static Transform OwnerPart(Transform t, ICollection<string> parts)
+        {
+            for (; t != null; t = t.parent)
+                if (parts.Contains(t.name))
+                    return t;
+            return null;
+        }
+
+        /// <summary>The meshes' bounds in the prefab root's frame (mesh boxes, so a turned part errs large).</summary>
+        static Bounds MeshBounds(GameObject prefab)
+        {
+            Bounds? result = null;
+            foreach (var filter in prefab.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh != null))
+            {
+                var b = filter.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = b.center + Vector3.Scale(b.extents,
+                        new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    var local = prefab.transform.InverseTransformPoint(filter.transform.TransformPoint(corner));
+                    if (result is { } acc) { acc.Encapsulate(local); result = acc; }
+                    else result = new Bounds(local, Vector3.zero);
+                }
+            }
+            Assert.IsTrue(result.HasValue, $"{prefab.name} has no meshes");
+            return result.Value;
+        }
+
+        static bool IsSymbol(Material m) => m != null && m.name.StartsWith("symbol_");
+
+        [TestCaseSource(nameof(ModelPrefabs))]
+        public void HasEveryReadmePart(string path)
+        {
+            var prefab = Load(path);
+            if (!Parts.TryGetValue(Id(path), out var names))
+                return;
+            foreach (string name in names)
+                Assert.AreEqual(1, prefab.GetComponentsInChildren<Transform>(true).Count(t => t.name == name),
+                    $"{Id(path)} needs exactly one part named '{name}' (Assets/Game/Art/README.md)");
+        }
+
+        [TestCaseSource(nameof(ModelPrefabs))]
+        public void EveryClickablePartHasItsOwnCollider(string path)
+        {
+            var prefab = Load(path);
+            CollectionAssert.IsEmpty(prefab.GetComponentsInChildren<MeshCollider>(true),
+                $"{Id(path)}: colliders come only from the model's COL_ boxes");
+            if (!Parts.TryGetValue(Id(path), out var names))
+                return;
+            var boxes = prefab.GetComponentsInChildren<BoxCollider>(true);
+            foreach (string name in names)
+            {
+                var part = Find(prefab, name);
+                Assert.IsNotNull(part, $"{Id(path)} has no part '{name}'");
+                Assert.IsTrue(boxes.Any(b => OwnerPart(b.transform, names) == part),
+                    $"{Id(path)}: part '{name}' has no BoxCollider of its own (a COL_ box under it in Blender)");
+            }
+        }
+
+        [TestCaseSource(nameof(ModelPrefabs))]
+        public void SizeWithinTenPercentOfSpec(string path)
+        {
+            var size = MeshBounds(Load(path)).size;
+            var want = Spec(path)["size"].Select(v => (float)v).ToArray();
+            for (int i = 0; i < 3; i++)
+            {
+                string axis = "XYZ"[i].ToString();
+                if (want[i] < ThinAxis)
+                {
+                    float over = Mathf.Max(SizeTolerance * want[i], ThinOver);
+                    Assert.LessOrEqual(size[i], want[i] + over + 1e-4f,
+                        $"{Id(path)} {axis}: {size[i]:F4} m on a thin axis (spec {want[i]:F4} m, at most {over * 1000:F1} mm over)");
+                }
+                else
+                    Assert.AreEqual(want[i], size[i], SizeTolerance * want[i] + 1e-4f,
+                        $"{Id(path)} {axis}: {size[i]:F4} m vs spec {want[i]:F4} m (limit ±10 %)");
+            }
+        }
+
+        [TestCaseSource(nameof(ModelPrefabs))]
+        public void TrianglesWithinBudget(string path)
+        {
+            long triangles = Load(path).GetComponentsInChildren<MeshFilter>(true)
+                .Where(f => f.sharedMesh != null)
+                .Sum(f => Enumerable.Range(0, f.sharedMesh.subMeshCount).Sum(s => (long)f.sharedMesh.GetIndexCount(s) / 3));
+            int budget = Id(path) == RoomShell ? BudgetRoom : (bool)Spec(path)["small"] ? BudgetSmall : BudgetLarge;
+            Assert.LessOrEqual(triangles, budget, $"{Id(path)}: {triangles} triangles");
+        }
+
+        [TestCaseSource(nameof(ModelPrefabs))]
+        public void EveryMaterialIsAKitMaterial(string path)
+        {
+            var table = MaterialKit.Load();
+            foreach (var r in Load(path).GetComponentsInChildren<Renderer>(true))
+                foreach (var m in r.sharedMaterials)
+                {
+                    Assert.IsNotNull(m, $"{Id(path)}: '{r.name}' has an empty material slot");
+                    Assert.IsTrue(table.ContainsKey(m.name), $"{Id(path)}: '{r.name}' uses '{m.name}', not in materials.json");
+                    Assert.AreEqual($"{MaterialKit.DefaultMaterialsDir}/{m.name}.mat", AssetDatabase.GetAssetPath(m),
+                        $"{Id(path)}: '{r.name}' must use the kit's {m.name}.mat");
+                }
+        }
+
+        [Test]
+        public void MusicBox_IsModelArt()
+        {
+            CollectionAssert.DoesNotContain(AssetDatabase.GetLabels(Load(MusicBox)), ArtKit.PlaceholderLabel,
+                "music_box.prefab is built from Art/Models/music_box.fbx by PropModels.Build");
+        }
+
+        [Test]
+        public void MusicBox_LampsShowTheSymbolsLeftToRight()
+        {
+            var prefab = Load(MusicBox);
+            float left = float.NegativeInfinity;
+            for (int i = 0; i < SymbolKinds.Length; i++)
+            {
+                var lamp = Find(prefab, "Lamp" + i);
+                Assert.IsNotNull(lamp, $"no Lamp{i}");
+                var symbols = lamp.GetComponentsInChildren<Renderer>(true).Where(r => r.sharedMaterials.Any(IsSymbol)).ToArray();
+                Assert.AreEqual(1, symbols.Length, $"Lamp{i} carries one symbol decal, which MusicBoxDisplay lights");
+                Assert.AreEqual(1, symbols[0].sharedMaterials.Length, $"Lamp{i}'s decal has the symbol material alone");
+                Assert.AreEqual("symbol_" + SymbolKinds[i], symbols[0].sharedMaterial.name, $"Lamp{i} shows {SymbolKinds[i]}");
+                float x = prefab.transform.InverseTransformPoint(symbols[0].transform.position).x;
+                Assert.Greater(x, left, $"Lamp{i} sits right of Lamp{i - 1}");
+                left = x;
+            }
+        }
+    }
+}

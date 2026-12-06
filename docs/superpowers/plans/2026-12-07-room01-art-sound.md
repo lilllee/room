@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Prop frame: origin on the floor in front of the wall; +X viewer's right, +Y up, -Z into the room; metres (`Assets/Game/Art/README.md`). FBX export exactly as `tools/blender/music_box.py:export()`: `axis_forward="Z"`, `axis_up="Y"`, `bake_space_transform=True`, `apply_scale_options="FBX_SCALE_ALL"`.
+- Prop frame: origin on the floor in front of the wall; +X viewer's right, +Y up, -Z into the room; metres (`Assets/Game/Art/README.md`). FBX export only through `kit.export` (`tools/blender/kit/__init__.py`): `axis_forward="Z"`, `axis_up="Y"`, `bake_space_transform=True`, `apply_scale_options="FBX_SCALE_ALL"`, plus the matrix correction that keeps props facing -Z with every part's children in place.
 - Moving-part names, pivots and rest directions from the README table are unchanged; clue textures `painting.png`, `painting_lens.png`, `clock_face.png`, `symbol_*.png`, `emblem_*.png` are used as they are; music box lid and safe dials both use `symbol_*` textures.
 - Self-check limits: outer size within ±10% of `props.json`; part pivots within 5 mm; triangles ≤ 20,000 per large prop, ≤ 5,000 per small prop (items, notes, jar, watch, keys, crank, magnifier), ≤ 250,000 for the room.
 - Texture density: box-projected UVs, 1 UV unit = 0.5 m; kit textures 1024² (floor, wallpaper 2048²); kit materials use tiling 1.

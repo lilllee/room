@@ -31,7 +31,7 @@
 
 - **Blender:** 5.3, `/Applications/Blender.app/Contents/MacOS/Blender`. 연결된 Blender MCP는 자산 라이브러리와 AI 모델 생성이 모두 꺼져 있습니다. 모델링은 전부 `bpy` 코드로 합니다. 열려 있는 Blender는 하나뿐이라 확인용으로만 쓰고, 제작은 각자 `Blender -b`(화면 없음)로 돌립니다.
 - **Unity:** 배치 실행은 에디터가 닫혀 있을 때만(`pgrep -fl "Unity.app/Contents/MacOS/Unity"`), 동시에 하나만 돌립니다. 그래서 Unity 작업은 한 사람(조정자)이 순서대로 합니다.
-- **좌표와 내보내기:** `Assets/Game/Art/README.md`의 기준을 따릅니다. 원점은 벽 앞 바닥, +X 오른쪽, +Y 위, -Z 방 안쪽, 미터 단위. FBX 내보내기 설정은 `tools/blender/music_box.py`의 `export()`와 같습니다(`axis_forward="Z"`, `axis_up="Y"`, `bake_space_transform=True`, `apply_scale_options="FBX_SCALE_ALL"`).
+- **좌표와 내보내기:** `Assets/Game/Art/README.md`의 기준을 따릅니다. 원점은 벽 앞 바닥, +X 오른쪽, +Y 위, -Z 방 안쪽, 미터 단위. FBX 내보내기는 `tools/blender/kit`의 `kit.export`로만 합니다(`axis_forward="Z"`, `axis_up="Y"`, `bake_space_transform=True`, `apply_scale_options="FBX_SCALE_ALL"`, 그리고 소품이 -Z를 보고 부위의 자식이 제자리에 오게 하는 행렬 보정).
 - **기계:** MacBook Pro M1 Pro, 램 16 GB, 여유 디스크 145 GB. 화면 없는 Blender는 동시에 3개까지 돌립니다. 미리보기 렌더는 EEVEE를 씁니다.
 - **단서 텍스처는 그대로 씁니다:** `Art/Textures`의 `painting.png`, `painting_lens.png`, `clock_face.png`, `symbol_*.png`, `emblem_*.png`. 모델에는 이 텍스처가 제자리에 오도록 UV를 둡니다. 오르골 뚜껑 기호와 금고 다이얼 기호는 같은 `symbol_*` 텍스처를 씁니다(P5→P6 연결). 모델로 깎은 기호는 쓰지 않습니다.
 - **기존 동작 유지:** 프리팹 원점, 움직이는 부위의 피벗과 기본 방향(README 표), 기존 머티리얼 이름(`Art/Materials/*.mat`). 장면 생성기와 퍼즐 코드는 이 이름을 씁니다.
@@ -54,7 +54,7 @@
 
 ### 5.1 아트 방향 [Claude 결정]
 
-19세기 말 유럽의 시계공 작업실입니다. 호두나무(밝은 것과 어두운 것), 손때 묻은 황동, 검게 녹슨 무쇠, 누런 종이, 짙은 천을 씁니다. 사실적인 비율에 모서리를 약간 깎고(1–3 mm 베벨), 장식은 기능이 있는 곳에만 둡니다. `tools/blender/music_box.py` 시제품이 기준입니다. 조명은 지금 장면의 따뜻하고 어둑한 톤을 유지합니다.
+19세기 말 유럽의 시계공 작업실입니다. 호두나무(밝은 것과 어두운 것), 손때 묻은 황동, 검게 녹슨 무쇠, 누런 종이, 짙은 천을 씁니다. 사실적인 비율에 모서리를 약간 깎고(1–3 mm 베벨), 장식은 기능이 있는 곳에만 둡니다. `tools/blender/props/music_box.py`가 기준입니다. 조명은 지금 장면의 따뜻하고 어둑한 톤을 유지합니다.
 
 ### 5.2 공통 재질 세트 (`tools/blender/kit/`)
 

@@ -308,7 +308,7 @@ namespace Workshop.EditorTools
                 music.successText = ContentBuilder.Text("obj.musicbox_play");
                 var display = box.AddComponent<MusicBoxDisplay>();
                 display.symbolLamps = Enumerable.Range(0, 4)
-                    .Select(i => Part(ArtOf(box), "Lamp" + i)?.GetComponent<Renderer>()).ToArray();
+                    .Select(i => SymbolDecal(Part(ArtOf(box), "Lamp" + i))).ToArray();
                 UnityEventTools.AddPersistentListener(music.onSuccess, display.Play);
                 var insertedCrank = Part(ArtOf(box), "Crank");
                 if (insertedCrank != null)
@@ -318,6 +318,13 @@ namespace Workshop.EditorTools
 
                 PickupProp(south, "note1", new Vector3(-0.8f, 0f, -1.15f), art.Note, new Vector3(0, 28, 0));
             }
+
+            /// <summary>The renderer showing a lamp's symbol (a symbol_* material): the part itself on placeholder art,
+            /// its decal mesh on model art, where parts are empties holding meshes. Only the decal takes the glow and
+            /// is kept out of the hover highlight.</summary>
+            static Renderer SymbolDecal(Transform lamp) =>
+                lamp == null ? null : lamp.GetComponentsInChildren<Renderer>(true)
+                    .FirstOrDefault(r => r.sharedMaterials.Any(m => m != null && m.name.StartsWith("symbol_")));
 
             void WestWall()
             {
