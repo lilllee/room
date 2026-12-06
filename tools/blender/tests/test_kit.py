@@ -203,9 +203,61 @@ class NoteTests(unittest.TestCase):
         self.assertEqual(kit.spec_key("safe"), "safe")
         kit.reset("note")
         kit.root("note")
-        kit.box("sheet", (0.16, 0.12, 0.01), (0, 0, 0.005), bevel=0, mat="paper")
-        kit.col("sheet", (0.16, 0.12, 0.01), (0, 0, 0.005))
+        kit.box("sheet", (0.16, 0.12, 0.0003), (0, 0, 0.00015), bevel=0, mat="paper")   # real paper, 0.3 mm
+        kit.col("sheet", (0.16, 0.12, 0.01), (0, 0, 0.005))       # the click target keeps the placeholder's 1 cm
         self.assertEqual(kit.check("note"), [])
+
+
+THIN = {
+    # A card lying flat (1 cm placeholder height) and a plate standing against the wall (2.2 cm placeholder depth).
+    "t_card": {"size": [0.16, 0.01, 0.12], "center": [0, 0.005, 0], "small": True, "parts": {}, "anchors": {},
+               "lights": []},
+    "t_plate": {"size": [0.1, 0.2, 0.022], "center": [0, 0.1, -0.011], "small": True, "parts": {}, "anchors": {},
+                "lights": []},
+}
+
+
+def build_card(thickness, width=0.16):
+    kit.reset("t_card")
+    kit.root("t_card")
+    kit.box("card", (width, 0.12, thickness), (0, 0, thickness / 2), bevel=0, mat="paper")
+    kit.col("card", (0.16, 0.12, 0.01), (0, 0, 0.005))
+
+
+def build_plate(thickness, back):
+    """A 0.1 x 0.2 m plate `thickness` deep whose back face is at Blender y = `back` (the wall is y = 0)."""
+    kit.reset("t_plate")
+    kit.root("t_plate")
+    kit.box("plate", (0.1, thickness, 0.2), (0, back - thickness / 2, 0.1), bevel=0, mat="iron")
+    kit.col("plate", (0.1, 0.022, 0.2), (0, -0.011, 0.1))
+
+
+class ThinAxisTests(unittest.TestCase):
+    """R12: an axis under 3 cm in props.json is a placeholder thickness, not a target."""
+
+    def test_thin_axis_accepts_a_much_thinner_model(self):
+        build_card(0.0003)
+        self.assertEqual(kit.check("t_card", spec=THIN), [])
+
+    def test_thin_axis_allows_up_to_2mm_over(self):
+        build_card(0.0119)
+        self.assertEqual(kit.check("t_card", spec=THIN), [])
+
+    def test_thin_axis_rejects_more_than_2mm_over(self):
+        build_card(0.0125)
+        self.assertTrue(mentions(kit.check("t_card", spec=THIN), "size", "Y"))
+
+    def test_thick_axis_keeps_its_lower_bound(self):
+        build_card(0.0003, width=0.136)
+        self.assertTrue(mentions(kit.check("t_card", spec=THIN), "size", "X"))
+
+    def test_thin_depth_may_sit_anywhere_inside_the_placeholder(self):
+        build_plate(0.004, back=0.0)
+        self.assertEqual(kit.check("t_plate", spec=THIN), [])
+
+    def test_thin_depth_outside_the_placeholder_fails(self):
+        build_plate(0.004, back=-0.030)
+        self.assertTrue(mentions(kit.check("t_plate", spec=THIN), "centre", "Z"))
 
 
 class UvTests(unittest.TestCase):

@@ -15,6 +15,7 @@ colour (Unity draws it under a white _BaseColor), and its alpha's mean equals th
 --sheets also writes tools/blender/out/bake/<name>_tiled.png (2x2 tiles) and <name>_lit.png (an EEVEE render of a
 2x2-tiled plane lit from behind, so gloss and normal show in the reflection) for review.
 """
+import itertools
 import math
 import os
 import struct
@@ -222,11 +223,12 @@ def ring_spacing(T, spread):
     return np.cumsum(dens) - dens[0] * 0.5
 
 
-def wood_fields(T, rings, figure, wiggle, pore_density, pore_len_mm, spread=0.0):
+def wood_fields(T, rings, figure, wiggle, pore_density, pore_len_mm, spread=0.0, late_var=0.0):
     """Grain along U. Returns ring coordinate t, latewood profile (0 earlywood .. 1 latewood), pores (0..1) and
     a slow ring-following band field (-1..1). `rings` = growth rings across the tile (integer, keeps it
     periodic); `figure` = irregular ring warp in rings; `wiggle` = small waviness; `spread` = how much ring
-    width varies from year to year."""
+    width varies from year to year; `late_var` = how much each year's latewood band varies in width and
+    darkness."""
     n = T.n
     # The figure displaces the rings across the grain (pixels); `figure` and `wiggle` are in ring pitches.
     pitch = n / rings
@@ -244,7 +246,13 @@ def wood_fields(T, rings, figure, wiggle, pore_density, pore_len_mm, spread=0.0)
     t = rings * (np.interp(y - wraps * n, np.arange(n + 1), g_wrap) + wraps * n) / n
     p = t - np.floor(t)
     # Earlywood rises gradually into latewood; the next ring starts at a sharp boundary.
-    late = smoothstep(0.35, 0.9, p) * (1 - smoothstep(0.965, 1.0, p))
+    if late_var:
+        year = np.floor(t).astype(int) % rings                 # periodic: t grows by `rings` over the tile
+        shift_y = late_var * T.rng.uniform(-0.25, 0.3, rings)[year]
+        depth = 1 + late_var * T.rng.uniform(-0.45, 0.25, rings)[year]
+        late = depth * smoothstep(0.35 + shift_y, 0.9 + 0.15 * shift_y, p) * (1 - smoothstep(0.965, 1.0, p))
+    else:
+        late = smoothstep(0.35, 0.9, p) * (1 - smoothstep(0.965, 1.0, p))
     # Fade ring contrast where rings crowd below ~3 px so the sharp boundary never aliases.
     gy, gx = np.gradient(t)
     density = np.hypot(gx, gy)                                   # rings per pixel
@@ -262,7 +270,7 @@ def wood_fields(T, rings, figure, wiggle, pore_density, pore_len_mm, spread=0.0)
 
 def walnut_like(T, palette, rings, figure, wiggle, streak_amt, band_amt, ring_amt, pore_amt, pore_density,
                 pore_len_mm, rough_var, spread=0.0):
-    t, late, pores, bands = wood_fields(T, rings, figure, wiggle, pore_density, pore_len_mm, spread)
+    t, late, pores, bands = wood_fields(T, rings, figure, wiggle, pore_density, pore_len_mm, spread=spread)
     streaks = T.noise(3, 40, slope=0.7, stretch=26)
     streaks2 = T.noise(6, 120, slope=0.5, stretch=30)
     fibre = T.noise(80, T.n / 3, slope=0.2, stretch=14)
@@ -303,100 +311,193 @@ def ebony(T, e):
 
 # ---------- floor ----------
 
+def floor_layout(rng, rows, joists):
+    """For each row of boards, the joists (0 .. joists-1) where its boards butt end to end: 2 or 3 per row, so
+    no board spans the whole tile (it would repeat end to end down the room), boards at least two joist bays
+    long, never a joist the row above or below also uses (rows 0 and rows-1 meet across the tile edge), and
+    preferably not the same joints as two rows before (that would read as a brick bond)."""
+    def sets(k):
+        return [list(c) for c in itertools.combinations(range(joists), k)
+                if min(np.diff(list(c) + [c[0] + joists])) >= 2]
+    two, three = sets(2), sets(3)
+    for _ in range(1000):
+        out = []
+        for r in range(rows):
+            banned = set(out[-1]) if out else set()
+            if r == rows - 1:
+                banned |= set(out[0])
+            pool = three if rng.random() < 0.3 else two
+            ok = [c for c in pool if not set(c) & banned] or [c for c in two + three if not set(c) & banned]
+            fresh = [c for c in ok if r < 2 or c != out[-2]]
+            if not ok:
+                break
+            choice = fresh or ok
+            out.append(choice[rng.integers(len(choice))])
+        if len(out) == rows:
+            return out
+    raise RuntimeError("floor_layout: no layout found")
+
+
 def floor(T, e):
-    """Aged, waxed pine boards, 15 across the 2 m tile (13.3 cm), butt joints on joists every 40 cm (so
-    staggered between rows), two cut nails per board at every joist, dirt packed into the gaps. Each board is cut
-    from its own stock: its own tone, figure and wax sheen."""
+    """Aged, waxed pine boards, 15 across the 2 m tile (13.3 cm). Every row is two or three boards butting on
+    joists 33 cm apart, staggered against the rows beside it; two cut nails per board at every joist. Each board
+    is cut from its own stock (tone, figure, latewood of irregular width), with the odd knot the grain flows
+    around. Traffic has worn some boards lighter and duller in long streaks, furniture has scratched the wax,
+    and dirt is packed into the gaps."""
     n = T.n
-    rows = 15
-    joists = 5
+    rows, joists = 15, 6
     board_h = n / rows
     joist_x = (np.arange(joists) + 0.5) * n / joists
     rng = T.rng
-    # Wood stock: a few periodic fields; every board segment takes its own field and offset.
+    mm = T.mm
     stock = []
     for k in range(6):
-        figure = [4.0, 1.5, 3.0, 6.0, 1.0, 5.0][k]
-        t, late, pores, bands = wood_fields(T, rings=260, figure=figure, wiggle=0.3, pore_density=0.002,
-                                            pore_len_mm=1.5, spread=0.7)
-        streak = T.noise(1.5, 30, slope=0.6, stretch=24)
-        stock.append((late, bands, streak))
-    # Joint positions per row: 1 or 2 joists, never the same joist as the row below or above.
-    joints = []
-    prev = None
-    for r in range(rows):
-        choices = [j for j in range(joists) if prev is None or j not in prev]
-        k = 2 if rng.random() < 0.45 else 1
-        pick = sorted(rng.choice(choices, size=min(k, len(choices)), replace=False).tolist())
-        if k == 2 and len(pick) == 2 and (pick[1] - pick[0]) in (1, joists - 1):
-            pick = pick[:1]                       # keep boards at least 80 cm long
-        joints.append(pick)
-        prev = pick
-    if set(joints[0]) & set(joints[-1]):          # rows 0 and 14 meet across the tile edge
-        joints[-1] = [j for j in range(joists) if j not in joints[0] and j not in joints[-2]][:1]
+        figure = [2.5, 1.2, 2.0, 3.5, 1.0, 3.0][k]
+        t, late, pores, bands = wood_fields(T, rings=230, figure=figure, wiggle=0.3, pore_density=0.002,
+                                            pore_len_mm=1.5, spread=1.0, late_var=1.0)
+        streak = T.noise(3, 30, slope=0.6, stretch=24)
+        # Where the figure stretches a ring wide its latewood turns into a broad dark band, a board you would
+        # spot again every 2 m: soften latewood there.
+        gy, gx = np.gradient(t)
+        wide = smoothstep(16, 40, 1 / np.maximum(np.hypot(gx, gy), 1e-6))
+        stock.append((late, bands, streak, wide))
+    layout = floor_layout(rng, rows, joists)
+
+    # Board segments: (row, x0, x1) with x1 > x0, wrapping past the tile edge.
+    segments = []
+    for r, joints in enumerate(layout):
+        cuts = [joist_x[j] for j in sorted(joints)]
+        for a, b in zip(cuts, cuts[1:] + [cuts[0] + n]):
+            segments.append((r, a, b))
+
+    # Knots: a few per tile, clear of joints, nails and board edges. The rings of its own board flow round
+    # each knot like a stream round a post (stream function of potential flow past a cylinder, stretched
+    # along the grain), so they hug its sides; the knot is drawn on top.
+    knots = []
+    for _ in range(200):
+        if len(knots) == 6:
+            break
+        r, x0, x1 = segments[rng.integers(len(segments))]
+        rad = mm(rng.uniform(6, 13))
+        cx = rng.uniform(x0 + mm(60), x1 - mm(60))
+        cy = r * board_h + rng.uniform(rad + mm(14), board_h - rad - mm(14))
+        near_nail = np.min(np.abs((cx % n) - joist_x)) < rad + mm(20)
+        crowded = any(abs(cx - k[1]) < mm(250) and k[0] == r for k in knots)
+        if not near_nail and not crowded:
+            knots.append((r, cx % n, cy, rad, rng.uniform(0.75, 1.0), rng.uniform(0, math.pi)))
+    v, u = T.v, T.u
+    disp = np.zeros((n, n))
+    for r, cx, cy, rad, _, _ in knots:
+        du = (u - cx + n / 2) % n - n / 2
+        dv = v - cy
+        band = (v >= r * board_h) & (v < (r + 1) * board_h)
+        R2 = (0.9 * rad) ** 2                      # the flow's dead zone stays inside the knot drawn below
+        r2 = (du / 1.4) ** 2 + dv ** 2
+        disp += np.where(band, dv * R2 / np.maximum(r2, R2), 0)
 
     tone = np.zeros((n, n))
     hue = np.zeros((n, n))
+    wax = np.zeros((n, n))
+    wear = np.zeros((n, n))
+    # Traffic wear follows each board on its own (not a cloud across the floor): long streaks along the grain,
+    # a slice of this field per board, stronger on some boards than others.
+    wear_src = smoothstep(-0.2, 1.4, T.noise(6, 90, slope=0.7, stretch=10))
     late_all = np.zeros((n, n))
     band_all = np.zeros((n, n))
     streak_all = np.zeros((n, n))
+    wide_all = np.zeros((n, n))
     seam = np.zeros((n, n))       # 1 in a gap between boards
-    edge = np.zeros((n, n))       # 0..1 rounding near board edges (for the normal and grime)
-    wax = np.zeros((n, n))        # per-board sheen offset
-    v, u = T.v, T.u
-    for r in range(rows):
+    edge = np.zeros((n, n))       # 0..1 rounding near board edges (for the normal and dirt)
+    near = np.zeros((n, n))       # distance to the board's edge, pixels
+    for r, x0, x1 in segments:
         y0 = r * board_h
-        rows_px = (v >= y0) & (v < y0 + board_h)
-        cuts = [joist_x[j] for j in joints[r]]
-        bounds = cuts + [cuts[0] + n]
-        for s in range(len(cuts)):
-            x0, x1 = bounds[s], bounds[s + 1]
-            uu = np.where(u < x0, u + n, u)
-            sel = rows_px & (uu >= x0) & (uu < x1)
-            late, bands, streak = stock[rng.integers(len(stock))]
-            dy, dx = rng.integers(n), rng.integers(n)
-            ys, xs = np.nonzero(sel)
-            sy, sx = (ys + dy) % n, (xs + dx) % n
-            late_all[ys, xs] = late[sy, sx]
-            band_all[ys, xs] = bands[sy, sx]
-            streak_all[ys, xs] = streak[sy, sx]
-            tone[ys, xs] = rng.normal(0, 0.11)
-            hue[ys, xs] = rng.normal(0, 0.035)
-            wax[ys, xs] = rng.normal(0, 0.015)
-            # distance to this board's edges (pixels)
-            de = np.minimum.reduce([v[ys, xs] - y0, y0 + board_h - v[ys, xs], uu[ys, xs] - x0, x1 - uu[ys, xs]])
-            edge[ys, xs] = np.clip(1 - de / T.mm(4.0), 0, 1)
-            seam[ys, xs] = np.clip(1.2 - de / T.mm(0.9), 0, 1)
-    # Cut nails: two per board at each joist, a rust halo around each head.
+        uu = np.where(u < x0, u + n, u)
+        sel = (v >= y0) & (v < y0 + board_h) & (uu >= x0) & (uu < x1)
+        late, bands, streak, wide = stock[rng.integers(len(stock))]
+        dy, dx = rng.integers(n), rng.integers(n)
+        ys, xs = np.nonzero(sel)
+        sy = ys + dy - disp[ys, xs]
+        s0 = np.floor(sy).astype(int)
+        f = sy - s0
+        s0 %= n
+        s1 = (s0 + 1) % n
+        sx = (xs + dx) % n
+        for src, dst in ((late, late_all), (bands, band_all), (streak, streak_all), (wide, wide_all)):
+            dst[ys, xs] = src[s0, sx] * (1 - f) + src[s1, sx] * f
+        tone[ys, xs] = np.clip(rng.normal(0, 0.04), -0.07, 0.07)
+        hue[ys, xs] = np.clip(rng.normal(0, 0.025), -0.05, 0.05)
+        wax[ys, xs] = rng.normal(0, 0.012)
+        wy, wx = rng.integers(n), rng.integers(n)
+        wear[ys, xs] = rng.uniform(0.2, 1.0) * wear_src[(ys + wy) % n, (xs + wx) % n]
+        de = np.minimum.reduce([v[ys, xs] - y0, y0 + board_h - v[ys, xs], uu[ys, xs] - x0, x1 - uu[ys, xs]])
+        near[ys, xs] = de
+        edge[ys, xs] = np.clip(1 - de / mm(4.0), 0, 1)
+        seam[ys, xs] = np.clip(1.2 - de / mm(0.9), 0, 1)
+
+    # Cut nails: two per board at each joist (either side of a joint), a dark rust ring soaked into the wood.
     nails = np.zeros((n, n))
     halo = np.zeros((n, n))
-    for r in range(rows):
+    for r, joints in enumerate(layout):
         y0 = r * board_h
         for j in range(joists):
-            xs = [joist_x[j]]
-            if j in joints[r]:
-                xs = [joist_x[j] - T.mm(22), joist_x[j] + T.mm(22)]
-            for x in xs:
-                for yy in (y0 + T.mm(25), y0 + board_h - T.mm(25)):
-                    cx = x + rng.normal(0, T.mm(4))
-                    cy = yy + rng.normal(0, T.mm(3))
-                    w, h = T.mm(2.4), T.mm(4.2)
+            xs_ = [joist_x[j] - mm(24), joist_x[j] + mm(24)] if j in joints else [joist_x[j]]
+            for x in xs_:
+                for yy in (y0 + mm(28), y0 + board_h - mm(28)):
+                    cx = x + rng.normal(0, mm(3))
+                    cy = yy + rng.normal(0, mm(3))
+                    w, h = mm(3.2), mm(5.5)
                     capsule(nails, (cx, cy - h / 2 + w / 2), (cx, cy + h / 2 - w / 2), w / 2, w / 2)
-                    capsule(halo, (cx, cy), (cx, cy), T.mm(6), T.mm(6), value=rng.uniform(0.4, 1.0))
-    halo = T.blur(halo, T.mm(2.5))
-    # Pine: resinous latewood lines darker than the soft earlywood; dirt darkens the rounded board edges.
-    dark = (0.46 + tone + 0.30 * (late_all - 0.5) + 0.08 * band_all + 0.05 * streak_all + 0.22 * edge ** 2)
-    pal = [(0.0, (0.40, 0.28, 0.17)), (0.4, (0.30, 0.20, 0.12)), (0.7, (0.20, 0.13, 0.08)),
-           (1.0, (0.10, 0.065, 0.045))]
+                    capsule(halo, (cx, cy), (cx, cy), mm(5.5), mm(5.5), value=rng.uniform(0.5, 1.0))
+    halo = T.blur(halo, mm(2.0))
+
+    # Knots drawn over the boards: a dark core, faint rings, a darker rim, sometimes a single fine check,
+    # resin bleeding along the grain either side.
+    knot = np.zeros((n, n))       # coverage
+    knot_dark = np.zeros((n, n))
+    resin = np.zeros((n, n))
+    for r, cx, cy, rad, strength, ang in knots:
+        du = (u - cx + n / 2) % n - n / 2
+        dv = v - cy
+        ell = np.sqrt((du / (1.3 * rad)) ** 2 + (dv / (0.92 * rad)) ** 2)
+        cover = np.clip((1 - ell) * rad + 0.5, 0, 1)
+        rings_k = 0.5 + 0.5 * np.cos(2 * math.pi * ell * rad / mm(2.6))
+        dark_k = (0.66 + 0.07 * rings_k + 0.12 * (1 - smoothstep(0.0, 0.3, ell))
+                  + 0.2 * smoothstep(0.8, 0.98, ell))
+        if rng.random() < 0.5:
+            theta = np.arctan2(dv, du)
+            off = np.abs(np.angle(np.exp(1j * (theta - ang)))) * ell * rad
+            dark_k = np.maximum(dark_k, 0.9 * np.clip(1 - off / 0.7, 0, 1) * (ell < 0.85) * (ell > 0.15))
+        knot = np.maximum(knot, cover * strength)
+        knot_dark = np.where(cover > 0, dark_k, knot_dark)
+        resin += np.exp(-(du / (3.0 * rad)) ** 2 - (dv / (0.75 * rad)) ** 2) * (1 - cover)
+
+    # Worn boards are lighter, greyer and duller, less so at their rounded edges. Light scratches in the
+    # wax, mostly along the boards (furniture dragged), some across.
+    wear *= 1 - edge
+    scuffs = scratches(T, 420, 120, 1.0, angle_spread=0.5) + scratches(T, 220, 40, 0.8)
+    scuffs = np.clip(scuffs, 0, 1) * (1 - seam)
+    dirt = np.exp(-near / mm(1.6)) * (0.75 + 0.25 * T.noise(30, 300, slope=0.4))
+    fibre = T.noise(80, n / 3, slope=0.2, stretch=14)
+
+    # Pine latewood: a narrow, distinctly darker band ending sharply where the next year's earlywood starts.
+    late_c = (smoothstep(0.2, 0.8, late_all) - 0.5) * (1 - 0.3 * wear) * (1 - 0.5 * wide_all)
+    dark = (0.47 + tone + 0.46 * late_c + 0.04 * band_all + 0.03 * streak_all + 0.035 * fibre
+            + 0.16 * edge ** 2 + 0.10 * dirt + 0.10 * np.clip(resin, 0, 1) - 0.16 * wear - 0.16 * scuffs)
+    dark = dark * (1 - knot) + knot_dark * knot
+    pal = [(0.0, (0.42, 0.30, 0.18)), (0.4, (0.31, 0.21, 0.125)), (0.7, (0.20, 0.13, 0.08)),
+           (1.0, (0.09, 0.06, 0.042))]
     lin = ramp(np.clip(dark, 0, 1), pal)
     lin *= np.stack([1 + hue, 1 + 0.3 * hue, 1 - hue], axis=-1)
-    lin = mix(lin, to_lin((0.05, 0.035, 0.025)), np.clip(seam, 0, 1))
-    lin = mix(lin, to_lin((0.12, 0.07, 0.04)), 0.35 * np.clip(halo, 0, 1))
-    lin = mix(lin, to_lin((0.06, 0.055, 0.05)), nails)
+    grey = (lin @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
+    lin = mix(lin, grey * np.array([1.0, 0.97, 0.92]), 0.25 * wear)   # bare worn wood greys
+    lin = mix(lin, to_lin((0.045, 0.032, 0.024)), np.clip(seam, 0, 1))
+    lin = mix(lin, to_lin((0.11, 0.065, 0.04)), 0.45 * np.clip(halo, 0, 1))
+    lin = mix(lin, to_lin((0.085, 0.08, 0.075)), nails)
     lin = np.stack([T.blur(lin[..., i], 0.5) for i in range(3)], axis=-1)
-    gloss = wax + 0.06 * (late_all - 0.5) - 0.25 * seam - 0.1 * edge - 0.05 * nails
-    height = (0.00015 * (late_all - 0.5) - 0.0012 * edge ** 2 - 0.0008 * seam - 0.0002 * nails
-              + 0.00003 * T.noise(40, 300, slope=0.5))
+    gloss = (wax + 0.05 * (late_all - 0.5) - 0.05 * wear - 0.06 * scuffs - 0.25 * seam - 0.1 * edge
+             - 0.08 * dirt + 0.05 * knot + 0.08 * nails)
+    height = (0.00015 * late_c - 0.0012 * edge ** 2 - 0.0008 * seam - 0.00012 * nails - 0.00004 * scuffs
+              + 0.0001 * knot - 0.0002 * np.clip(knot_dark - 0.9, 0, 1) * knot + 0.00003 * T.noise(40, 300, 0.5))
     return lin, gloss, height
 
 
@@ -491,17 +592,20 @@ def wallpaper(T, e):
 # ---------- plaster, metal, paper, paint, cloth ----------
 
 def ceiling(T, e):
-    """Distempered lime plaster, darkened by lamp soot: trowel swells, brush strokes, sand grain."""
-    brush = T.noise(25, 220, slope=0.6, stretch=5, angle=0.35)
-    brush2 = T.noise(25, 220, slope=0.6, stretch=5, angle=-1.1)
-    sel = T.noise(1, 6, slope=1.0) > 0
-    strokes = np.where(sel, brush, brush2)
-    swell = T.noise(1, 8, slope=1.2)
-    soot = T.noise(1, 10, slope=1.0)
-    grain = T.noise(150, T.n / 2, slope=0.1)
-    val = 1 + 0.06 * soot + 0.035 * strokes + 0.03 * grain
+    """Distempered lime plaster darkened by lamp soot: brush strokes laid in patches of two directions, trowel
+    swells, sand grain. Frequencies are per metre; nothing is broader than ~25 cm, so the 2 m tile does not
+    print a grid across the ceiling."""
+    m = T.metres
+    top = T.n / 2
+    brush = T.noise(50 * m, min(440 * m, top), slope=0.6, stretch=5, angle=0.35)
+    brush2 = T.noise(50 * m, min(440 * m, top), slope=0.6, stretch=5, angle=-1.1)
+    strokes = np.where(T.noise(4 * m, 12 * m, slope=1.0) > 0, brush, brush2)
+    swell = T.noise(4 * m, 16 * m, slope=1.2)
+    soot = T.noise(4 * m, 20 * m, slope=1.0)
+    grain = T.noise(0.6 * top, top, slope=0.1)
+    val = 1 + 0.05 * soot + 0.035 * strokes + 0.03 * grain
     lin = to_lin(e["color"])[None, None, :] * val[..., None]
-    lin *= np.stack([1 + 0.015 * soot, 1.0 + 0.0 * soot, 1 - 0.02 * soot], axis=-1)
+    lin *= np.stack([1 + 0.015 * soot, np.ones_like(soot), 1 - 0.02 * soot], axis=-1)
     gloss = 0.02 * strokes - 0.01 * grain
     height = 0.0004 * swell + 0.000035 * strokes + 0.000012 * grain
     return lin, gloss, height
@@ -522,32 +626,58 @@ def scratches(T, count, length_mm, depth, angle_spread=math.pi, base_angle=0.0):
 
 
 def brass(T, e):
-    """Hand-rubbed brass: an even metal colour carrying the hairlines of years of polishing (short arcs in
-    every direction, a few longer stray scratches) and broad, faint rubbed zones a little brighter than the
-    rest. No tarnish blotches and no baked recesses: those belong to the model."""
-    rubbed = T.noise(1, 3, slope=1.0)                    # 15+ cm swells: a gentle gradient across any one part
-    hair = scratches(T, 6000, 5, 1.0)
-    stray = scratches(T, 60, 30, 1.0)
-    sheen = T.noise(200, T.n / 2, slope=0.1, stretch=8, angle=0.4)
+    """Hand-polished brass: an even metal colour under a fine directional polish (long brushed lines), the
+    hairline scratches of years of rubbing (bright and a little rough), short circular rubbing marks a shade
+    lighter or darker, a fine speckle of patina and the odd pit. Nothing is broader than a couple of
+    centimetres, so the tile never shows as a repeat; tarnish in recesses belongs to the model."""
+    n = T.n
+    rng = T.rng
+    polish = T.noise(60, n / 2, slope=0.3, stretch=40, angle=0.15)
+    hair = np.clip(scratches(T, 2500, 9, 1.0), 0, 1)
+    stray = np.clip(scratches(T, 80, 35, 1.0), 0, 1)
+    rub_light, rub_dark = np.zeros((n, n)), np.zeros((n, n))
+    for _ in range(900):
+        cx, cy = rng.uniform(0, n), rng.uniform(0, n)
+        radius = T.mm(rng.uniform(4, 12))
+        a0 = rng.uniform(0, 2 * math.pi)
+        sweep = rng.uniform(0.6, 1.6)
+        pts = [(cx + radius * math.cos(a0 + sweep * k / 7), cy + radius * math.sin(a0 + sweep * k / 7))
+               for k in range(8)]
+        width = T.mm(rng.uniform(0.4, 0.9))
+        stroke(rub_light if rng.random() < 0.5 else rub_dark, pts, [width] * 8, value=rng.uniform(0.3, 1.0))
+    rub = T.blur(rub_light - rub_dark, 0.8)
+    patina = T.noise(40, 250, slope=0.6)
     pits = np.clip(T.convolve(T.impulses(0.00002), np.outer(np.hanning(4), np.hanning(4))), 0, 1)
-    lin = to_lin(e["color"])[None, None, :] * np.ones((T.n, T.n, 1))
-    lin *= (1 + 0.025 * rubbed + 0.05 * hair + 0.07 * stray + 0.012 * sheen - 0.45 * pits)[..., None]
-    gloss = -0.05 * hair - 0.08 * stray - 0.2 * pits
-    height = -0.000003 * hair - 0.000006 * stray + 0.000001 * sheen - 0.00002 * pits + 0.00001 * T.noise(2, 8, 1.2)
+    lin = to_lin(e["color"])[None, None, :] * np.ones((n, n, 1))
+    lin *= (1 + 0.03 * polish + 0.10 * hair + 0.12 * stray + 0.025 * rub - 0.45 * pits)[..., None]
+    lin *= np.stack([1 - 0.012 * patina, 1 - 0.018 * patina, 1 - 0.03 * patina], axis=-1)
+    gloss = 0.03 * polish - 0.15 * hair - 0.18 * stray + 0.02 * rub - 0.015 * patina - 0.25 * pits
+    height = (0.000001 * polish - 0.000008 * hair - 0.000014 * stray - 0.00002 * pits)
     return lin, gloss, height
 
 
 def iron(T, e):
-    """Blackened (japanned) cast iron: an even black film over sand-cast grain, a faint unevenness of the
-    casting felt in the normal, and a sprinkling of tiny rust-brown pits."""
+    """Blackened cast iron: black japanning over the sand-cast skin (fine grain, shallow orange peel), gas pits
+    gathered in patches a few centimetres across, and rust in the low spots: brown in the pits, a faint stain in
+    the deepest dips of the skin. Nothing is broader than a few centimetres, so the tile never shows as a
+    repeat."""
     sand = T.noise(120, T.n / 2, slope=0.2)
-    film = T.noise(1, 4, slope=1.0)                       # the blacking a touch thinner here and there
-    pits = np.clip(T.convolve(T.impulses(0.00004), np.outer(np.hanning(5), np.hanning(5))) * 1.5, 0, 1)
+    peel = T.noise(20, 90, slope=0.8)
+    cluster = smoothstep(0.5, 1.8, T.noise(8, 24, slope=0.8))     # gas pits gather in patches of a few cm
+    small = T.convolve(T.impulses(0.002 * cluster + 0.00005), np.outer(np.hanning(4), np.hanning(4)))
+    large = T.convolve(T.impulses(0.0003 * cluster), np.outer(np.hanning(8), np.hanning(8)))
+    pits = np.clip(small + large, 0, 1)
+    height = 0.00002 * sand + 0.00003 * peel - 0.00012 * pits
+    # Rust: in the pits, and faintly in the deepest dips of the casting skin (not the sand grain, whose
+    # deepest grains would sprinkle rust evenly everywhere).
+    hollow = smoothstep(np.percentile(-peel, 93), np.percentile(-peel, 99.5), -peel)
+    pit_rust = np.clip(T.blur(pits, 1.2) * 1.3, 0, 1)
+    dip_rust = T.blur(hollow, 1.0)
+    rust = np.clip(pit_rust + 0.6 * dip_rust, 0, 1)
     lin = to_lin(e["color"])[None, None, :] * np.ones((T.n, T.n, 1))
-    lin *= (1 + 0.07 * sand + 0.04 * film)[..., None]
-    lin = mix(lin, to_lin((0.16, 0.10, 0.07)), 0.7 * pits)
-    gloss = -0.05 * sand - 0.2 * pits                   # broad gloss swings read as clouds in a highlight
-    height = 0.00002 * sand + 0.00001 * T.noise(4, 30, slope=1.0) - 0.00003 * pits
+    lin *= (1 + 0.06 * sand + 0.02 * peel)[..., None]
+    lin = mix(lin, to_lin((0.30, 0.15, 0.08)), 0.55 * rust)
+    gloss = -0.05 * sand - 0.25 * pit_rust - 0.04 * dip_rust    # a faint stain in the dips, not rough spots
     return lin, gloss, height
 
 
@@ -677,6 +807,12 @@ def write_png(path, img):
                 + chunk(b"IEND", b""))
 
 
+def encode_normal(height, px):
+    """8-bit RGB of the tangent-space normal of `height`, rounded without dither: a flat stretch stays one
+    colour, so near-flat maps compress (and Unity re-encodes normals as BC5 anyway)."""
+    return np.clip(np.round((normal_map(height, px) * 0.5 + 0.5) * 255), 0, 255).astype(np.uint8)
+
+
 def quantize(x, rng):
     return np.clip(np.round(x * 255 + rng.uniform(-0.5, 0.5, x.shape)), 0, 255)
 
@@ -703,8 +839,7 @@ def bake(name, sheets=False):
         report["table"] = entry["color"]
         report["mean_alpha"] = round(float(rgba[..., 3].mean() / 255), 4)
         report["table_smoothness"] = entry["smoothness"]
-    nrm = normal_map(height, T.px)
-    write_png(os.path.join(kit.KIT_TEXTURES_DIR, name + "_normal.png"), quantize(nrm * 0.5 + 0.5, T.rng))
+    write_png(os.path.join(kit.KIT_TEXTURES_DIR, name + "_normal.png"), encode_normal(height, T.px))
     if sheets:
         write_sheets(name)
     print("baked", report)

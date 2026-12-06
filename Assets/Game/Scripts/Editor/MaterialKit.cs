@@ -100,6 +100,9 @@ namespace Workshop.EditorTools
                     mat.SetTexture("_EmissionMap", clue);
             }
 
+            // URP Lit reads smoothness from the albedo alpha only under this keyword; without it, _Smoothness (1).
+            SetKeyword(mat, "_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A", albedo != null && !e.transparent);
+
             string normalName = e.maps ? e.name : e.normal;
             var normal = string.IsNullOrEmpty(normalName) ? null : LoadKitMap($"{kitDir}/{normalName}_normal.png", true);
             mat.SetTexture("_BumpMap", normal);
@@ -108,15 +111,38 @@ namespace Workshop.EditorTools
             SetCutout(mat, e.cutout);
             SetTransparent(mat, e.transparent);
 
-            // Emission stays enabled (black when none) so hover highlights and lamps can light it.
+            // Emission stays enabled (black when none) so hover highlights and lamps can light it. URP keeps
+            // _EMISSION only while a GI emissive flag is set (BaseShaderGUI.SetMaterialKeywords); RealtimeEmissive
+            // keeps it without putting any emission into baked lighting.
             var glow = new Color(e.emission[0], e.emission[1], e.emission[2]);
             mat.EnableKeyword("_EMISSION");
-            mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             mat.SetColor("_EmissionColor", glow);
+
+            // Unity runs URP Lit's validation whenever it loads a material; saving its result here means later
+            // loads change nothing (and it mirrors _BaseMap and _BaseColor into the legacy _MainTex and _Color).
+            ValidateLikeUnity(mat);
 
             if (isNew)
                 AssetDatabase.CreateAsset(mat, path);
             EditorUtility.SetDirty(mat);
+        }
+
+        static void SetKeyword(Material mat, string keyword, bool on)
+        {
+            if (on) mat.EnableKeyword(keyword); else mat.DisableKeyword(keyword);
+        }
+
+        static readonly Type LitShaderGui = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(a => a.GetType("UnityEditor.Rendering.Universal.ShaderGUI.LitShader", false))
+            .FirstOrDefault(t => t != null);
+
+        /// <summary>URP Lit's ShaderGUI.ValidateMaterial, the pass Unity applies to a material on every load.</summary>
+        static void ValidateLikeUnity(Material mat)
+        {
+            if (LitShaderGui == null)
+                throw new InvalidOperationException("URP Lit's ShaderGUI (UnityEditor.Rendering.Universal.ShaderGUI.LitShader) was not found");
+            ((ShaderGUI)Activator.CreateInstance(LitShaderGui, true)).ValidateMaterial(mat);
         }
 
         static void SetCutout(Material mat, bool cutout)

@@ -2,7 +2,7 @@
  "materials": [
   {
    "name": "floor",
-   "color": [0.21, 0.14, 0.085],
+   "color": [0.24, 0.16, 0.095],
    "metallic": 0,
    "smoothness": 0.35,
    "maps": true,
@@ -42,7 +42,8 @@
    "texture": "",
    "cutout": false,
    "emission_map": false,
-   "normal": ""
+   "normal": "",
+   "uv_metres": 2.0
   },
   {
    "name": "walnut",

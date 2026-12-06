@@ -59,6 +59,8 @@ UPRIGHT = {"wallpaper"}  # textures with a fixed up: V follows world Z on vertic
 SPEC_ALIASES = {"note": "note1"}   # one note model serves the prefabs note1..note4
 
 SIZE_TOLERANCE = 0.10
+THIN_AXIS = 0.03            # a props.json size below this is a placeholder thickness: the model may be thinner
+THIN_OVER = 0.002           # ... and at most max(10 %, 2 mm) thicker
 PIVOT_TOLERANCE = 0.005
 BOTTOM_TOLERANCE = 0.005
 COVER_MARGIN = 0.001     # a point closer than this to a box face does not count as covered
@@ -693,7 +695,8 @@ def check(prop_id, spec=None):
     """Every self-check from the plan's Global Constraints; returns problems (empty = pass).
 
     Against props.json (or `spec`, a dict shaped like it): outer size within 10 % and centred within 10 %
-    (front/back and sideways), bottom within 5 mm of the spec bottom (floating / sinking), each spec part present
+    (front/back and sideways); on a thin axis (spec under 3 cm, a placeholder thickness) any thinner size up to
+    max(10 %, 2 mm) over, centred anywhere inside the placeholder's slab; bottom within 5 mm of the spec bottom (floating / sinking), each spec part present
     with its pivot within 5 mm, triangle budget (5000 small, 250000 room_shell, else 20000), material slots
     named in materials.json, emissive materials alone on their object, UVs on textured objects, every part and
     the body owning COL_ boxes, COL_ boxes covering no other clickable part's centre nor an anchored item, light
@@ -750,13 +753,21 @@ def check(prop_id, spec=None):
     got_size, got_center = to_unity(hi - lo), to_unity((hi + lo) / 2)
     want_size, want_center = Vector(s["size"]), Vector(s["center"])
     for i, axis in enumerate("XYZ"):
-        if abs(got_size[i] - want_size[i]) > SIZE_TOLERANCE * want_size[i] + 1e-6:
+        if want_size[i] < THIN_AXIS:
+            over = max(SIZE_TOLERANCE * want_size[i], THIN_OVER)
+            if got_size[i] - want_size[i] > over + 1e-6:
+                problems.append(f"size: Unity {axis} {got_size[i]:.4f} m vs spec {want_size[i]:.4f} m (thin axis: "
+                                f"any thinner, at most {over * 1000:.1f} mm thicker)")
+        elif abs(got_size[i] - want_size[i]) > SIZE_TOLERANCE * want_size[i] + 1e-6:
             problems.append(f"size: Unity {axis} {got_size[i]:.4f} m vs spec {want_size[i]:.4f} m "
                             f"(limit ±{SIZE_TOLERANCE:.0%})")
     for i, axis in ((0, "X"), (2, "Z")):
-        if abs(got_center[i] - want_center[i]) > SIZE_TOLERANCE * want_size[i] + 1e-6:
+        limit = SIZE_TOLERANCE * want_size[i]
+        if want_size[i] < THIN_AXIS:
+            limit += max(0.0, want_size[i] - got_size[i]) / 2       # a thinner model may sit anywhere in the slab
+        if abs(got_center[i] - want_center[i]) > limit + 1e-6:
             problems.append(f"centre: Unity {axis} {got_center[i]:.4f} m vs spec {want_center[i]:.4f} m "
-                            f"(limit {SIZE_TOLERANCE * want_size[i]:.4f} m)")
+                            f"(limit {limit:.4f} m)")
     want_bottom = want_center[1] - want_size[1] / 2
     gap = lo.z - want_bottom
     if gap > BOTTOM_TOLERANCE:
