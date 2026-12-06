@@ -40,7 +40,7 @@ MonoBehaviour:
     m_FallbackState: 0
     m_WaitForCompletion: 0
     m_LocalVariables: []
-  icon: {fileID: 0}
+  icon: {fileID: 2009554797860251284, guid: 393d79ed4e54f4499b12189e59ef10e1, type: 3}
   references:
     version: 2
     RefIds: []

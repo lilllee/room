@@ -232,6 +232,26 @@ def paper(w=512, h=384):
     return img
 
 
+def ui_shade(h=256):
+    """Vertical fade for the bottom bar: transparent at the top, dark at the bottom."""
+    img = Image.new("RGBA", (8, h))
+    for y in range(h):
+        t = y / (h - 1)
+        img.paste((14, 11, 9, int(235 * t ** 1.6)), (0, y, 8, y + 1))
+    return img
+
+
+def cursor_hover(size=32):
+    """A brass ring: the pointer over something that can be examined."""
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.ellipse([3, 3, size - 4, size - 4], outline=(20, 14, 10, 200), width=5)
+    d.ellipse([4, 4, size - 5, size - 5], outline=(214, 178, 104, 255), width=3)
+    c = size / 2
+    d.ellipse([c - 2.5, c - 2.5, c + 2.5, c + 2.5], fill=(233, 223, 199, 255))
+    return img
+
+
 def main(out_dir):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -243,6 +263,8 @@ def main(out_dir):
         "painting_lens": painting_lens(),
         "clock_face": clock_face(),
         "paper": paper(),
+        "ui_shade": ui_shade(),
+        "cursor_hover": cursor_hover(),
     }
     for kind in ("sun", "wave", "tree", "moon"):
         images["emblem_" + kind] = emblem(kind)

@@ -57,6 +57,13 @@ namespace Workshop.EditorTools
                 EditorUtility.SetDirty(en);
             }
 
+            // Korean is the source language: untranslated English lines show Korean, and a system
+            // language we do not ship (no selector matches) starts the game in Korean.
+            settings.GetStringDatabase().UseFallback = true;
+            foreach (var selector in settings.GetStartupLocaleSelectors().OfType<SpecificLocaleSelector>())
+                selector.LocaleId = ko.Identifier;
+            EditorUtility.SetDirty(settings);
+
             var collection = LocalizationEditorSettings.GetStringTableCollection(TableName)
                 ?? LocalizationEditorSettings.CreateStringTableCollection(
                     TableName, Root + "/Tables", new List<Locale> { ko, en });

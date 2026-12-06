@@ -1,0 +1,55 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="project://database/Assets/Game/UI/Theme.uss" />
+    <ui:VisualElement name="hud" class="screen" picking-mode="Ignore">
+
+        <ui:Button name="menu" class="chip top-left">
+            <ui:VisualElement class="burger" picking-mode="Ignore">
+                <ui:VisualElement class="burger-bar" picking-mode="Ignore" />
+                <ui:VisualElement class="burger-bar" picking-mode="Ignore" />
+                <ui:VisualElement class="burger-bar" picking-mode="Ignore" />
+            </ui:VisualElement>
+        </ui:Button>
+        <ui:Button name="hint" class="chip top-right">
+            <ui:Label name="hint-mark" class="hint-mark" text="?" picking-mode="Ignore" />
+            <ui:Label name="hint-label" class="chip-label" picking-mode="Ignore" />
+        </ui:Button>
+
+        <ui:Button name="nav-left" class="nav nav-left">
+            <ui:VisualElement class="chevron chevron-left" picking-mode="Ignore" />
+        </ui:Button>
+        <ui:Button name="nav-right" class="nav nav-right">
+            <ui:VisualElement class="chevron chevron-right" picking-mode="Ignore" />
+        </ui:Button>
+        <ui:Button name="nav-back" class="nav nav-back">
+            <ui:VisualElement class="chevron chevron-down" picking-mode="Ignore" />
+        </ui:Button>
+
+        <ui:VisualElement name="bottom" class="bottom-bar" picking-mode="Ignore">
+            <ui:Label name="message" class="message" picking-mode="Ignore" />
+            <ui:VisualElement name="slots" class="slots" picking-mode="Ignore" />
+        </ui:VisualElement>
+
+        <ui:VisualElement name="item-viewer" class="modal">
+            <ui:VisualElement name="viewer-card" class="card">
+                <ui:VisualElement name="viewer-icon" class="viewer-icon" picking-mode="Ignore" />
+                <ui:Label name="viewer-title" class="card-title" />
+                <ui:Label name="viewer-body" class="card-body" />
+                <ui:Button name="viewer-close" class="text-button card-close" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="hint-panel" class="modal">
+            <ui:VisualElement class="card hint-card">
+                <ui:Label name="hint-title" class="card-title" />
+                <ui:Label name="hint-intro" class="card-note" />
+                <ui:VisualElement name="hint-lines" class="hint-lines" />
+                <ui:VisualElement class="card-actions">
+                    <ui:Button name="hint-more" class="text-button" />
+                    <ui:Button name="hint-close" class="text-button" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="fader" class="fader" picking-mode="Ignore" />
+    </ui:VisualElement>
+</ui:UXML>

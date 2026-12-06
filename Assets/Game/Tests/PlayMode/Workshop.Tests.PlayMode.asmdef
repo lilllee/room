@@ -7,7 +7,8 @@
         "Workshop.Core",
         "Workshop.Runtime",
         "Unity.InputSystem",
-        "Unity.Localization"
+        "Unity.Localization",
+        "Unity.ResourceManager"
     ],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll"],

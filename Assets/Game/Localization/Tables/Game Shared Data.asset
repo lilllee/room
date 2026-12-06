@@ -359,6 +359,10 @@ MonoBehaviour:
     m_Key: ending.2
     m_Metadata:
       m_Items: []
+  - m_Id: 7970225119232
+    m_Key: ui.hint_intro
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

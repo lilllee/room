@@ -10,6 +10,8 @@ using UnityEngine.Rendering.Universal;
 using Workshop.Content;
 using Workshop.Interaction;
 using Workshop.Puzzles;
+using Workshop.UI;
+using UnityEngine.UIElements;
 using Workshop.View;
 using static Workshop.EditorTools.ArtKit;
 
@@ -275,7 +277,7 @@ namespace Workshop.EditorTools
 
                 var lamp = Prop(bench.transform, "desk_lamp", new Vector3(-0.74f, 0.93f, -0.2f), art.DeskLamp, new Vector3(0, -15, 0));
                 Add<Examinable>(lamp, "obj.lamp");
-                var lampLight = Spot("DeskLamp", lamp.transform, new Vector3(0, 0.4f, -0.26f), new Color(1f, 0.7f, 0.42f), 6f, 3.2f, 80f);
+                var lampLight = Spot("DeskLamp", lamp.transform, new Vector3(0, 0.4f, -0.26f), new Color(1f, 0.7f, 0.42f), 4.5f, 3.2f, 80f);
                 lampLight.transform.LookAt(bench.transform.TransformPoint(new Vector3(-0.05f, 0.9f, -0.5f)));
 
                 var box = Prop(bench.transform, "music_box", new Vector3(0.12f, 0.93f, -0.42f), art.MusicBox, new Vector3(0, -8, 0));
@@ -450,6 +452,14 @@ namespace Workshop.EditorTools
                 viewController.cam = cam;
                 var input = viewController.gameObject.AddComponent<InteractionController>();
                 input.views = viewController;
+                input.hoverCursor = UiAssets.HoverCursor();
+                input.hoverHotspot = new Vector2(16, 16);
+
+                var hudObject = new GameObject("HUD");
+                var document = hudObject.AddComponent<UIDocument>();
+                document.panelSettings = UiAssets.Panel();
+                document.visualTreeAsset = UiAssets.Tree(UiAssets.HudPath);
+                hudObject.AddComponent<HudView>().views = viewController;
             }
         }
     }
