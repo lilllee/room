@@ -52,6 +52,16 @@ namespace Workshop.Interaction
 
         public Interactable TargetAt(Vector2 screenPoint)
         {
+            var target = TargetAt(screenPoint, views.CurrentId);
+            return target != null && CanClick(target) ? target : null;
+        }
+
+        /// <summary>
+        /// What a click at <paramref name="screenPoint"/> would land on if the camera were in view
+        /// <paramref name="viewId"/>: that view's own close-up region is transparent, other scenery is not.
+        /// </summary>
+        public Interactable TargetAt(Vector2 screenPoint, string viewId)
+        {
             var ray = views.cam.ScreenPointToRay(screenPoint);
             int count = Physics.RaycastNonAlloc(ray, hits, 50f, mask, QueryTriggerInteraction.Collide);
             Array.Sort(hits, 0, count, HitDistance.Instance);
@@ -60,9 +70,9 @@ namespace Workshop.Interaction
                 var target = hits[i].collider.GetComponentInParent<Interactable>();
                 if (target == null)
                     return null; // scenery in front blocks everything behind it
-                if (target.zoomView == views.CurrentId)
+                if (target.zoomView == viewId)
                     continue; // the close-up region we are already inside
-                return CanClick(target) ? target : null;
+                return target.IsInteractive ? target : null;
             }
             return null;
         }
