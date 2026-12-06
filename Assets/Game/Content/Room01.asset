@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 33250d583e29c426081685ffc0dd993b, type: 3}
+  m_Name: Room01
+  m_EditorClassIdentifier: Workshop.Runtime::Workshop.Content.RoomDef
+  id: room01
+  puzzles:
+  - {fileID: 11400000, guid: 04a4741b55aa74634bc908bb25c6a4f2, type: 2}
+  - {fileID: 11400000, guid: cabfd51ff146740a895803ef87e4b1d0, type: 2}
+  - {fileID: 11400000, guid: 9b9ea3d5dada64b579c4b203d9139ce9, type: 2}
+  - {fileID: 11400000, guid: e7389f3df253243b2a9cb5d8f91c2450, type: 2}
+  - {fileID: 11400000, guid: 648c66f28e6634aa98f6eb8b1dbe529c, type: 2}
+  - {fileID: 11400000, guid: cf2ec2b53cb164a64a39d2499beacdc2, type: 2}
+  - {fileID: 11400000, guid: 2779d9336d51844ad83550cf1fcf8326, type: 2}
+  escapeFlag: door_open
+  items:
+  - {fileID: 11400000, guid: 39ae37f6a861449109c18562b783c1e1, type: 2}
+  - {fileID: 11400000, guid: f18a592285c114fbbb2b1d08c8d2410b, type: 2}
+  - {fileID: 11400000, guid: aef89bc6ac9214be1993865122959ab8, type: 2}
+  - {fileID: 11400000, guid: 13b2a4a1f362d466abd5d6ba6d3437ef, type: 2}
+  - {fileID: 11400000, guid: 6dcde04fb55474e34b716a02809dfd6f, type: 2}
+  - {fileID: 11400000, guid: bdfef7f5b4c7e4907ad9f8c75737167b, type: 2}
+  - {fileID: 11400000, guid: b21d90bda2201433aa9eb8c326b2a801, type: 2}
+  - {fileID: 11400000, guid: 4a0640661c6b74464909a1d8d6a38e3d, type: 2}
