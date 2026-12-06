@@ -1,0 +1,87 @@
+key	ko	en
+ui.title	시계공의 작업실	
+ui.new_game	새로 시작	
+ui.continue	이어서 하기	
+ui.settings	설정	
+ui.quit	종료	
+ui.resume	돌아가기	
+ui.to_title	타이틀로	
+ui.hint	힌트	
+ui.hint_more	조금 더	
+ui.hint_none	지금은 더 볼 힌트가 없다.	
+ui.close	닫기	
+ui.resolution	해상도	
+ui.fullscreen	전체 화면	
+ui.vol_master	전체 음량	
+ui.vol_sfx	효과음	
+ui.vol_music	배경음	
+ui.language	언어	
+ui.confirm_new	저장된 진행이 지워집니다. 새로 시작할까요?	
+ui.yes	예	
+ui.no	아니요	
+ui.ending_hints	힌트 {0}회 사용	
+msg.wrong_item	여기에는 쓸 수 없을 것 같다.	
+obj.door	잠긴 문. 열쇠 구멍이 손가락 마디만큼 크다.	
+obj.door_open	열쇠가 끝까지 돌아간다. 바깥 공기가 들어온다.	
+obj.clock	벽시계가 7시 40분에 멈춰 있다. 진자 아래에 작은 문이 있다.	
+obj.clock_solved	초침이 다시 걷기 시작한다. 진자 문이 열렸다.	
+obj.coat	기름 얼룩이 밴 작업복. 주머니는 비어 있다.	
+obj.bookshelf	시계 수리 책이 빽빽하다. 색이 다른 네 권만 책등이 닳아 있다.	
+obj.book_sun	빨간 책. 책등에 해가 새겨져 있다.	
+obj.book_wave	파란 책. 책등에 물결이 새겨져 있다.	
+obj.book_tree	초록 책. 책등에 나무가 새겨져 있다.	
+obj.book_moon	검은 책. 책등에 달이 새겨져 있다.	
+obj.books_wrong	책들이 철컥 하고 도로 밀려 나온다.	
+obj.books_solved	아래 칸 판자가 안쪽으로 미끄러진다.	
+obj.gear_jar	크기별로 모아 둔 톱니바퀴. 뚜껑에 '수리 대기'라고 적혀 있다.	
+obj.desk	수리하다 만 회중시계가 뚜껑이 열린 채 놓여 있다.	
+obj.drawer_locked	서랍이 잠겨 있다. 아주 작은 열쇠 구멍.	
+obj.drawer_open	서랍이 열렸다.	
+obj.lamp	전구가 아직 미지근하다.	
+obj.musicbox	오르골. 태엽 손잡이를 꽂는 구멍만 비어 있다.	
+obj.musicbox_play	곡이 흐르는 동안 뚜껑의 기호가 하나씩 빛난다.	
+obj.painting	바닷가 마을 풍경화. 오른쪽 아래 구석에 깨알 같은 글씨가 있다.	
+obj.painting_read	돋보기로 보니 '10:15'라고 적혀 있다.	
+obj.safe	금고. 기호 다이얼 네 개와 손잡이가 달려 있다.	
+obj.safe_wrong	손잡이가 걸린 채 움직이지 않는다.	
+obj.safe_open	금고 문이 무겁게 열린다.	
+obj.window	창은 바깥에서 판자로 막혀 있다. 틈으로 새벽빛이 샌다.	
+item.note1	구겨진 쪽지	
+item.note1.text	해가 뜨면 일을 시작했고,\n물결을 건너 부품을 사 왔고,\n나무 그늘에서 잠깐 쉬었다가,\n달이 뜨면 가게를 닫았다.\n\n하루도 순서가 바뀐 적이 없다.	
+item.note2	접힌 쪽지	
+item.note2.text	저 그림을 걸던 날 아침,\n벽시계 바늘을 그림 속 시각에 맞춰 두었다.\n네가 처음 이 작업실에 온 날이다.	
+item.note3	오르골 아래의 쪽지	
+item.note3.text	네 할머니가 고른 곡이다.\n순서를 잊을까 봐 뚜껑에 새겨 두었다.	
+item.note4	금고 속 쪽지	
+item.note4.text	여기까지 왔으면 이제 혼자서도 고칠 수 있다.\n작업실 열쇠는 너에게 둔다.\n\n멈춘 시계는 버리는 게 아니라 여는 거다.	
+item.small_key	작은 열쇠	
+item.small_key.desc	새끼손가락만 한 놋쇠 열쇠.	
+item.magnifier	돋보기	
+item.magnifier.desc	시계공용 돋보기. 렌즈에 흠집 하나 없다.	
+item.crank	태엽 손잡이	
+item.crank.desc	끝이 네모난 작은 손잡이. 무언가에 꽂아 돌리는 것이다.	
+item.door_key	문 열쇠	
+item.door_key.desc	손바닥만 한 쇠 열쇠. 손때가 묻어 있다.	
+hint.p1.1	바닥에 떨어진 쪽지에 하루의 순서가 적혀 있다.	
+hint.p1.2	색이 다른 책 네 권의 책등 그림이 쪽지 속 단어와 같다.	
+hint.p1.3	해 → 물결 → 나무 → 달 순서로 책을 누른다.	
+hint.p2.1	책장에서 나온 열쇠가 맞는 구멍이 방 안에 있다.	
+hint.p2.2	작업대 서랍의 열쇠 구멍이 아주 작다.	
+hint.p2.3	작은 열쇠를 고른 뒤 작업대 서랍을 누른다.	
+hint.p3.1	서랍 속 쪽지가 벽에 걸린 그림을 말하고 있다.	
+hint.p3.2	그림 구석의 글씨는 맨눈으로 읽기에 너무 작다.	
+hint.p3.3	돋보기를 고른 뒤 풍경화를 누른다.	
+hint.p4.1	그림에서 찾은 숫자는 시각이다.	
+hint.p4.2	멈춘 벽시계의 바늘은 손으로 돌릴 수 있다.	
+hint.p4.3	시침을 10에, 분침을 3(15분)에 맞춘다.	
+hint.p5.1	시계 안에서 나온 손잡이를 꽂을 곳이 있다.	
+hint.p5.2	작업대 위 오르골에 빈 구멍이 있다.	
+hint.p5.3	태엽 손잡이를 오르골에 쓰고, 빛나는 기호의 순서를 본다.	
+hint.p6.1	오르골 뚜껑의 기호가 금고 다이얼에도 있다.	
+hint.p6.2	오르골에서 빛난 순서대로 다이얼을 맞추고 손잡이를 당긴다.	
+hint.p6.3	▲ ● ■ ★ 순서로 맞추고 손잡이를 당긴다.	
+hint.door.1	금고에서 나온 열쇠는 크다.	
+hint.door.2	큰 열쇠 구멍은 출입문에 있다.	
+hint.door.3	문 열쇠를 고른 뒤 출입문을 누른다.	
+ending.1	문 밖은 이른 아침이었다.	
+ending.2	작업실 열쇠는 이제 내 주머니에 있다.	
