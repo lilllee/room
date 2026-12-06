@@ -16,7 +16,7 @@ namespace Workshop.EditorTools
 
         static void Build(BuildTarget target, string path)
         {
-            Bootstrap.InstallPackages();
+            // Packages are pinned in Packages/manifest.json; reinstalling by name here could move them between builds.
             Pipeline.BuildAll();
             ConfigurePlayer();
 

@@ -50,9 +50,10 @@ namespace Workshop.Interaction
             }
 
             AudioService.Play(successSound);
+            // Solve before consuming: whatever happens in between, the item is never gone with the lock still shut.
+            State.SetFlag(successFlag);
             if (consumeOnSuccess)
                 inventory.Remove(selected);
-            State.SetFlag(successFlag);
             Say(successText);
             onSuccess.Invoke();
         }

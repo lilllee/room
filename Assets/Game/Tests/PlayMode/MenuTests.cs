@@ -64,18 +64,57 @@ namespace Workshop.Tests
         }
 
         [UnityTest]
-        public IEnumerator Settings_ChangingVolume_AppliesAndSaves()
+        public IEnumerator Settings_DraggingVolume_AppliesAtOnce_SavesWhenClosed()
         {
             Hud.OpenPause();
             Click(Root.Q<Button>("pause-settings"));
             yield return null;
 
             Root.Q<Slider>("vol-music").value = 0.25f;
+            Root.Q<Slider>("vol-music").value = 0.3f;
             yield return null;
 
-            Assert.AreEqual(0.25f, SettingsService.Current.music, 1e-4f);
+            Assert.AreEqual(0.3f, SettingsService.Current.music, 1e-4f);
+            Assert.IsFalse(File.Exists(SettingsService.PathOverride), "a drag does not rewrite the file on every step");
+
+            Click(Root.Q<Button>("settings-close"));
+            yield return null;
+
             var saved = JsonUtility.FromJson<Workshop.Core.SettingsData>(File.ReadAllText(SettingsService.PathOverride));
-            Assert.AreEqual(0.25f, saved.music, 1e-4f);
+            Assert.AreEqual(0.3f, saved.music, 1e-4f);
+        }
+
+        [Test]
+        public void Settings_VolumeChange_LeavesTheScreenAlone()
+        {
+            var settings = new Workshop.Core.SettingsData { width = 1600, height = 900 };
+            SettingsService.Apply(settings, save: false);
+            int screenChanges = 0;
+            void Count(Workshop.Core.SettingsData _) => screenChanges++;
+            SettingsService.ScreenApplied += Count;
+            try
+            {
+                SettingsService.Apply(new Workshop.Core.SettingsData { width = 1600, height = 900, master = 0.3f }, save: false);
+                Assert.AreEqual(0, screenChanges, "a volume change does not touch the resolution");
+
+                SettingsService.Apply(new Workshop.Core.SettingsData { width = 1280, height = 720, master = 0.3f }, save: false);
+                Assert.AreEqual(1, screenChanges, "a resolution change does");
+            }
+            finally
+            {
+                SettingsService.ScreenApplied -= Count;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Settings_LanguageRowHidden_WhileOneLanguageIsOffered()
+        {
+            Hud.OpenPause();
+            Click(Root.Q<Button>("pause-settings"));
+            yield return null;
+
+            Assert.AreEqual(1, System.Linq.Enumerable.Count(SettingsView.LanguageCodes));
+            Assert.AreEqual(DisplayStyle.None, Root.Q("row-language").resolvedStyle.display);
         }
 
         [UnityTest]

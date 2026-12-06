@@ -6,7 +6,8 @@ namespace Workshop.Core
 {
     /// <summary>
     /// A JSON-serialized value on disk. Writes are atomic (temp file then replace);
-    /// an unreadable file is moved aside to ".bak" so a corrupt save never blocks the game.
+    /// a corrupt file is moved aside to ".bak" and a file the game may not read is skipped,
+    /// so a bad save never blocks the game.
     /// </summary>
     public sealed class JsonFile<T> where T : class
     {
@@ -21,19 +22,37 @@ namespace Workshop.Core
             if (!Exists)
                 return fallback();
 
+            string json;
+            try
+            {
+                json = File.ReadAllText(path);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Could not read {path}, using defaults: {e.Message}");
+                return fallback();
+            }
+
             T value = null;
             try
             {
-                value = JsonUtility.FromJson<T>(File.ReadAllText(path));
+                value = JsonUtility.FromJson<T>(json);
             }
             catch (ArgumentException) { }
 
             if (value != null)
                 return value;
 
-            Debug.LogWarning($"Unreadable file moved aside: {path}");
-            File.Copy(path, path + ".bak", overwrite: true);
-            File.Delete(path);
+            try
+            {
+                File.Copy(path, path + ".bak", overwrite: true);
+                File.Delete(path);
+                Debug.LogWarning($"Corrupt file moved aside: {path}");
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Corrupt file could not be moved aside: {path}: {e.Message}");
+            }
             return fallback();
         }
 
@@ -46,6 +65,21 @@ namespace Workshop.Core
                 File.Replace(temp, path, null);
             else
                 File.Move(temp, path);
+        }
+
+        /// <summary>Saves, or logs and returns false when the disk refuses (locked file, full disk, permissions).</summary>
+        public bool TrySave(T value)
+        {
+            try
+            {
+                Save(value);
+                return true;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Could not save {path}: {e.Message}");
+                return false;
+            }
         }
 
         public void Delete()

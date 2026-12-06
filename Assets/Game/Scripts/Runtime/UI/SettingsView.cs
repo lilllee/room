@@ -8,10 +8,13 @@ using Workshop.Settings;
 
 namespace Workshop.UI
 {
-    /// <summary>Resolution, fullscreen, three volumes and language. Every change applies and saves at once.</summary>
+    /// <summary>Resolution, fullscreen, three volumes and language. Every change applies at once and is saved when the card closes.</summary>
     public sealed class SettingsView
     {
-        static readonly (string code, string name)[] Languages = { ("ko", "한국어"), ("en", "English") };
+        /// <summary>Only languages whose column in strings.tsv is complete (BuildSettingsTests checks it). Add ("en", "English") once translated.</summary>
+        static readonly (string code, string name)[] Languages = { ("ko", "한국어") };
+
+        public static IEnumerable<string> LanguageCodes => Languages.Select(l => l.code);
 
         readonly Modal modal;
         readonly DropdownField resolution;
@@ -32,6 +35,7 @@ namespace Workshop.UI
             music = root.Q<Slider>("vol-music");
             language = root.Q<DropdownField>("language");
             language.choices = Languages.Select(l => l.name).ToList();
+            root.Q("row-language").style.display = Languages.Length > 1 ? DisplayStyle.Flex : DisplayStyle.None;
 
             resolution.RegisterValueChangedCallback(_ => Change(s =>
             {
@@ -65,6 +69,7 @@ namespace Workshop.UI
             if (!modal.IsOpen)
                 return;
             modal.Close();
+            SettingsService.SaveIfChanged();
             var then = onClosed;
             onClosed = null;
             then?.Invoke();
@@ -104,7 +109,7 @@ namespace Workshop.UI
         {
             var settings = JsonUtility.FromJson<SettingsData>(JsonUtility.ToJson(SettingsService.Current));
             edit(settings);
-            SettingsService.Apply(settings);
+            SettingsService.Apply(settings, save: false);
         }
     }
 }

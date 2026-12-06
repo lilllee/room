@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.AddressableAssets;
+using UnityEditor.AddressableAssets.Settings;
 using UnityEditor.Localization;
 using UnityEngine;
 using UnityEngine.Localization;
@@ -63,6 +65,14 @@ namespace Workshop.EditorTools
             foreach (var selector in settings.GetStartupLocaleSelectors().OfType<SpecificLocaleSelector>())
                 selector.LocaleId = ko.Identifier;
             EditorUtility.SetDirty(settings);
+
+            // The tables are Addressables: build them with every player build, whatever this machine's preference says.
+            var addressables = AddressableAssetSettingsDefaultObject.Settings;
+            if (addressables != null && addressables.BuildAddressablesWithPlayerBuild != AddressableAssetSettings.PlayerBuildOption.BuildWithPlayer)
+            {
+                addressables.BuildAddressablesWithPlayerBuild = AddressableAssetSettings.PlayerBuildOption.BuildWithPlayer;
+                EditorUtility.SetDirty(addressables);
+            }
 
             var collection = LocalizationEditorSettings.GetStringTableCollection(TableName)
                 ?? LocalizationEditorSettings.CreateStringTableCollection(

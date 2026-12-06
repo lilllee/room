@@ -1,6 +1,7 @@
 using System.IO;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using Workshop.Core;
 
 namespace Workshop.Tests
@@ -21,6 +22,37 @@ namespace Workshop.Tests
 
         [TearDown]
         public void TearDown() => Directory.Delete(dir, true);
+
+        [Test]
+        [UnityPlatform(RuntimePlatform.OSXEditor, RuntimePlatform.LinuxEditor)]
+        public void LoadOrDefault_UnreadableFile_ReturnsFallback()
+        {
+            File.WriteAllText(path, "{}");
+            Chmod("000", path);
+            try
+            {
+                var value = new JsonFile<SaveData>(path).LoadOrDefault(() => new SaveData { version = -1 });
+                Assert.AreEqual(-1, value.version, "a save the game may not read falls back to a new game");
+            }
+            finally
+            {
+                Chmod("644", path);
+            }
+        }
+
+        [Test]
+        public void TrySave_WhenTheFileCannotBeWritten_ReturnsFalse()
+        {
+            Directory.CreateDirectory(path); // a folder where the file should go: every write fails
+
+            Assert.IsFalse(new JsonFile<SaveData>(path).TrySave(new SaveData()));
+        }
+
+        static void Chmod(string mode, string file)
+        {
+            using var chmod = System.Diagnostics.Process.Start("/bin/chmod", $"{mode} \"{file}\"");
+            chmod.WaitForExit();
+        }
 
         [Test]
         public void RoundTrip_PreservesFlagsItemsOrderAndHints()

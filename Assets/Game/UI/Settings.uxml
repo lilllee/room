@@ -25,7 +25,7 @@
                 <ui:Slider name="vol-music" low-value="0" high-value="1" class="setting-control" />
             </ui:VisualElement>
             <ui:VisualElement class="setting-rule" />
-            <ui:VisualElement class="setting-row">
+            <ui:VisualElement name="row-language" class="setting-row">
                 <ui:Label name="label-language" class="setting-label" />
                 <ui:DropdownField name="language" class="setting-control" />
             </ui:VisualElement>

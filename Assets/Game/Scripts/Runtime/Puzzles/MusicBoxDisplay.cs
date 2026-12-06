@@ -1,6 +1,7 @@
-using Workshop.Audio;
 using System.Collections;
 using UnityEngine;
+using Workshop.Audio;
+using Workshop.Interaction;
 
 namespace Workshop.Puzzles
 {
@@ -21,17 +22,37 @@ namespace Workshop.Puzzles
 
         public bool IsPlaying => playing != null;
 
+        void Start()
+        {
+            // The lamps are the clue: hovering the box must not repaint them.
+            if (TryGetComponent(out Highlight highlight))
+                highlight.Exclude(symbolLamps);
+        }
+
+        void OnDisable()
+        {
+            playing = null;
+            AllOff();
+        }
+
+        /// <summary>Plays from the first symbol; a replay mid-tune starts over with every lamp dark.</summary>
         public void Play()
         {
             if (playing != null)
                 StopCoroutine(playing);
+            AllOff();
             playing = StartCoroutine(PlayRoutine());
             AudioService.PlayMusicBox();
         }
 
+        void AllOff()
+        {
+            for (int i = 0; i < symbolLamps.Length; i++)
+                SetLit(i, false);
+        }
+
         IEnumerator PlayRoutine()
         {
-            block ??= new MaterialPropertyBlock();
             foreach (int symbol in Symbols.SafeCode)
             {
                 SetLit(symbol, true);
@@ -47,6 +68,7 @@ namespace Workshop.Puzzles
             if (symbol >= symbolLamps.Length || symbolLamps[symbol] == null)
                 return;
             var lamp = symbolLamps[symbol];
+            block ??= new MaterialPropertyBlock();
             lamp.GetPropertyBlock(block);
             block.SetColor(EmissionColor, lit ? glow : Color.black);
             lamp.SetPropertyBlock(block);

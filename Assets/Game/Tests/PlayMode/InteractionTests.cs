@@ -1,4 +1,5 @@
 using System.Collections;
+using System.IO;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -87,6 +88,42 @@ namespace Workshop.Tests
             Assert.IsFalse(Session.State.Inventory.Contains("small_key"));
             Assert.AreEqual("obj.drawer_open", LastMessage);
             Assert.AreEqual(1, successes);
+        }
+
+        [UnityTest]
+        public IEnumerator ItemUse_WhenAutosaveFails_StillSolvesAndConsumes()
+        {
+            // A folder where the save file should be makes every autosave fail (a locked file, a full disk).
+            GameSession.SavePathOverride = Path.Combine(Application.temporaryCachePath, "PlayModeTests", "blocked");
+            Directory.CreateDirectory(GameSession.SavePathOverride);
+            StartSession(continueSave: false);
+            var drawer = Drawer();
+            yield return null;
+
+            Session.State.Inventory.Add("small_key");
+            Session.State.Inventory.Select("small_key");
+            drawer.Click();
+
+            Assert.IsTrue(Session.State.HasFlag("p2_drawer"), "the drawer opens");
+            Assert.IsFalse(Session.State.Inventory.Contains("small_key"));
+        }
+
+        [UnityTest]
+        public IEnumerator Shake_Overlapping_ReturnsToRest()
+        {
+            var safe = Spawn<Examinable>("Safe");
+            var rest = new Vector3(1f, 2f, 3f);
+            safe.transform.localPosition = rest;
+            yield return null;
+
+            for (int i = 0; i < 4; i++)
+            {
+                Feedback.Shake(safe);
+                yield return new WaitForSeconds(0.05f);
+            }
+            yield return new WaitForSeconds(0.6f);
+
+            Assert.Less(Vector3.Distance(rest, safe.transform.localPosition), 1e-5f, "quick wrong answers leave it where it was");
         }
 
         [UnityTest]

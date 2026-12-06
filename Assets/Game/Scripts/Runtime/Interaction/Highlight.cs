@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Workshop.Interaction
@@ -18,6 +20,13 @@ namespace Workshop.Interaction
         {
             renderers = (source != null ? source : gameObject).GetComponentsInChildren<Renderer>(true);
             block = new MaterialPropertyBlock();
+        }
+
+        /// <summary>Leaves these renderers alone, for parts another component lights (the music box symbols).</summary>
+        public void Exclude(IEnumerable<Renderer> owned)
+        {
+            var skip = new HashSet<Renderer>(owned.Where(r => r != null));
+            renderers = renderers.Where(r => !skip.Contains(r)).ToArray();
         }
 
         public void Set(bool on)

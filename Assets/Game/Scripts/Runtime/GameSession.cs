@@ -64,10 +64,11 @@ namespace Workshop
                 Message?.Invoke(text);
         }
 
+        /// <summary>A failed write is logged and retried on the next change; play never stops for the disk.</summary>
         void Autosave()
         {
             if (!escaped)
-                saveFile.Save(SaveSerializer.Capture(State));
+                saveFile.TrySave(SaveSerializer.Capture(State));
         }
 
         void OnFlagSet(string flag)
