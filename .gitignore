@@ -29,3 +29,4 @@ crashlytics-build.properties
 *.slnx
 tools/.venv/
 tools/sfx/out/
+__pycache__/
