@@ -10,7 +10,8 @@ screwdriver (left) to dial (right) the width.
 
 The case lies on its domed back, the pendant (crown and bow) toward the viewer, the cover hinged at the back and open
 100 degrees. In the case, the pillar plate carries the train: the mainspring barrel, centre, third and escape wheels
-(30/28/22/15 teeth, as many as the 5,000-triangle budget allows; each wheel a size down and a layer lower), each on its steel arbor with a
+(30/28/22/15 teeth, as many as the 5,000-triangle budget allows; each wheel a size down and a layer lower),
+each on its steel arbor with a
 jewel setting (brass chaton, steel pivot) on top; the balance under its cock, the cock on a foot; blued (iron)
 screws. The removed dial (clock_face.png, no hands) lies face up on the right. Brass and iron kit materials; bevels
 0.3-0.5 mm on hardware.
@@ -44,7 +45,8 @@ BALANCE = Vector((-0.0125, -0.0165, 0.0))
 BALANCE_R, BALANCE_Z = 0.0085, 0.0090    # rim radius and height (under the cock)
 COCK = (0.0102, 0.0114)                  # cock plate bottom and top
 DIAL = (Vector((0.090, 0.008, 0.0)), 0.033, 0.0006, math.radians(35))    # centre, radius, thickness, turn of 12
-DRIVER = (Vector((-0.128, 0.050)), math.radians(-58))                    # handle end on the bench, heading
+DRIVER = (Vector((-0.128, -0.006)), math.radians(20))                    # handle end on the bench, heading (across
+#                                                                          the desk view, ~100 degrees off its axis)
 
 
 # ---------- helpers ----------
@@ -86,9 +88,8 @@ def disc_uv(obj, centre, radius, up, right):
     """UVs 0..1 across a disc of `radius` about `centre`, texture up along `up`: the dial texture once."""
     me = obj.data
     layer = me.uv_layers.get("UVMap") or me.uv_layers.new(name="UVMap")
-    mw = kit._world(obj)
-    for loop in me.loops:
-        p = mw @ me.vertices[loop.vertex_index].co - centre
+    for loop in me.loops:        # the disc is built unrotated under the root: world = location + local
+        p = obj.location + me.vertices[loop.vertex_index].co - centre
         layer.data[loop.index].uv = (0.5 + p.dot(right) / (2 * radius), 0.5 + p.dot(up) / (2 * radius))
 
 
@@ -209,13 +210,11 @@ def removed_dial():
 
 
 def screwdriver():
-    """A watchmaker's screwdriver: knurled steel handle with a brass swivel head, steel blade; it rests on its
-    handle and blade tip (tilted a few degrees)."""
+    """A watchmaker's screwdriver: a plain steel handle with a brass swivel head and a thinner steel blade. It
+    lies flat on its handle, as a real one rests: the blade and its flat bit stay 2 mm clear of the bench."""
     end, heading = DRIVER
     hr, hl, br, bl = 0.0032, 0.050, 0.0011, 0.032       # handle radius, length; blade radius, length
-    tilt = math.atan2(hr - 0.0004, hl / 2 + bl)          # handle's middle and the blade tip touch the bench
-    place = Matrix.Translation((end.x, end.y, 0)) @ Matrix.Rotation(heading, 4, "Z") @ \
-        Matrix.Translation((0, 0, hr)) @ Matrix.Rotation(tilt, 4, "Y")
+    place = Matrix.Translation((end.x, end.y, hr)) @ Matrix.Rotation(heading, 4, "Z")    # axis at handle height
     bm = bmesh.new()
 
     def rod(x0, x1, radius, segs):
@@ -246,7 +245,7 @@ def build():
 
 def render():
     """The kit's three shots plus the movement from the desk view's angle, the train close, the cover's hinge, and
-    a low view along the bench (what rests on it)."""
+    a low view along the bench (what rests on it), and the room's zoom_desk direction (prop yawed 20 degrees)."""
     move = Vector((0.0, 0.0, PLATE_TOP))
     train = Vector((0.006, -0.004, 0.010))
     hinge = HINGE + Vector((0, 0, 0.005))
@@ -255,4 +254,6 @@ def render():
                                  ("movement", move + Vector((0.03, -0.15, 0.17)), move, 55),
                                  ("train", train + Vector((0.03, -0.07, 0.07)), train, 70),
                                  ("hinge", hinge + Vector((-0.10, 0.08, 0.10)), hinge, 60),
-                                 ("low", low + Vector((0.0, -0.55, 0.015)), low, 50)))
+                                 ("low", low + Vector((0.0, -0.55, 0.015)), low, 50),
+                                 ("desk_view", Vector((0.718, -1.154, 0.85)).normalized() * 0.5,
+                                  Vector((-0.02, 0, 0.01)), 50)))
