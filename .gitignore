@@ -30,3 +30,4 @@ crashlytics-build.properties
 tools/.venv/
 tools/sfx/out/
 __pycache__/
+tools/blender/out/
