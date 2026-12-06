@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace Workshop.EditorTools
+{
+    /// <summary>
+    /// Builds the URP materials in Assets/Game/Art/Materials from tools/blender/kit/materials.json, the same table
+    /// Blender reads, so a model's material slot (named like a table entry) looks identical in both.
+    /// </summary>
+    public static class MaterialKit
+    {
+        public const string DefaultTablePath = "tools/blender/kit/materials.json";
+        public const string DefaultKitDir = "Assets/Game/Art/Textures/kit";
+        public const string DefaultMaterialsDir = "Assets/Game/Art/Materials";
+        const string ClueTextureDir = "Assets/Game/Art/Textures";
+        const float TransparentAlpha = 0.2f;
+
+        [Serializable]
+        public class Entry
+        {
+            public string name;
+            public float[] color;
+            public float metallic;
+            public float smoothness;
+            /// <summary>True: albedo (smoothness in alpha) and normal come from kit/&lt;name&gt;_albedo.png and _normal.png.</summary>
+            public bool maps;
+            /// <summary>All zero means no emission.</summary>
+            public float[] emission;
+            public bool shadows;
+            public bool transparent;
+            /// <summary>Clue texture in Art/Textures (without .png), or empty.</summary>
+            public string texture;
+            public bool cutout;
+            /// <summary>Kit normal map shared by an entry without maps (kit/&lt;normal&gt;_normal.png), or empty.</summary>
+            public string normal;
+        }
+
+        [Serializable]
+        class Table { public Entry[] materials; }
+
+        static string ProjectRoot => Directory.GetParent(Application.dataPath).FullName;
+
+        public static IReadOnlyDictionary<string, Entry> Load() => Load(Path.Combine(ProjectRoot, DefaultTablePath));
+
+        public static IReadOnlyDictionary<string, Entry> Load(string tablePath) =>
+            JsonUtility.FromJson<Table>(File.ReadAllText(tablePath)).materials.ToDictionary(e => e.name);
+
+        public static bool CastsShadows(string materialName) =>
+            !Load().TryGetValue(materialName, out var entry) || entry.shadows;
+
+        /// <summary>Batch entry point: rewrites every material from the table.</summary>
+        public static void Apply() => Apply(Path.Combine(ProjectRoot, DefaultTablePath), DefaultKitDir, DefaultMaterialsDir);
+
+        public static void Apply(string tablePath, string kitDir, string materialsDir)
+        {
+            Directory.CreateDirectory(materialsDir);
+            foreach (var entry in Load(tablePath).Values)
+                Write(entry, kitDir, materialsDir);
+            AssetDatabase.SaveAssets();
+        }
+
+        static void Write(Entry e, string kitDir, string materialsDir)
+        {
+            string path = $"{materialsDir}/{e.name}.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            bool isNew = mat == null;
+            if (isNew)
+                mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+
+            var rgb = e.color;
+            mat.SetColor("_BaseColor", new Color(rgb[0], rgb[1], rgb[2], e.transparent ? TransparentAlpha : 1f));
+            mat.SetFloat("_Metallic", e.metallic);
+            mat.SetTexture("_MetallicGlossMap", null);
+            mat.SetFloat("_Smoothness", e.smoothness);
+            mat.SetFloat("_SmoothnessTextureChannel", 0f);
+            mat.SetTexture("_BaseMap", null);
+            mat.SetTextureScale("_BaseMap", Vector2.one);
+            mat.SetTexture("_EmissionMap", null);
+
+            var albedo = e.maps ? LoadKitMap($"{kitDir}/{e.name}_albedo.png", false) : null;
+            if (albedo != null)
+            {
+                mat.SetTexture("_BaseMap", albedo);
+                mat.SetFloat("_SmoothnessTextureChannel", 1f);
+                mat.SetFloat("_Smoothness", 1f); // URP multiplies albedo alpha by this; the bake carries the table value.
+            }
+            else if (!e.maps && !string.IsNullOrEmpty(e.texture))
+            {
+                var clue = ArtKit.Tex(e.texture);
+                mat.SetTexture("_BaseMap", clue);
+                if (HasEmissionMap(e))
+                    mat.SetTexture("_EmissionMap", clue);
+            }
+
+            string normalName = e.maps ? e.name : e.normal;
+            var normal = string.IsNullOrEmpty(normalName) ? null : LoadKitMap($"{kitDir}/{normalName}_normal.png", true);
+            mat.SetTexture("_BumpMap", normal);
+            if (normal != null) mat.EnableKeyword("_NORMALMAP"); else mat.DisableKeyword("_NORMALMAP");
+
+            SetCutout(mat, e.cutout);
+            SetTransparent(mat, e.transparent);
+
+            // Emission stays enabled (black when none) so hover highlights and lamps can light it.
+            var glow = new Color(e.emission[0], e.emission[1], e.emission[2]);
+            mat.EnableKeyword("_EMISSION");
+            mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            mat.SetColor("_EmissionColor", glow);
+
+            if (isNew)
+                AssetDatabase.CreateAsset(mat, path);
+            EditorUtility.SetDirty(mat);
+        }
+
+        /// <summary>A lit clue texture keeps its shape as the emission map, so hover glows in the symbol's outline.</summary>
+        static bool HasEmissionMap(Entry e) =>
+            e.emission.Any(v => v != 0f) || (e.name.StartsWith("symbol_") && !e.name.StartsWith("symbol_engraved_"));
+
+        static void SetCutout(Material mat, bool cutout)
+        {
+            mat.SetFloat("_AlphaClip", cutout ? 1f : 0f);
+            mat.SetFloat("_Cutoff", 0.5f);
+            if (cutout) mat.EnableKeyword("_ALPHATEST_ON"); else mat.DisableKeyword("_ALPHATEST_ON");
+        }
+
+        static void SetTransparent(Material mat, bool transparent)
+        {
+            mat.SetFloat("_Surface", transparent ? 1f : 0f);
+            mat.SetFloat("_SrcBlend", transparent ? (float)UnityEngine.Rendering.BlendMode.SrcAlpha : 1f);
+            mat.SetFloat("_DstBlend", transparent ? (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha : 0f);
+            mat.SetFloat("_ZWrite", transparent ? 0f : 1f);
+            mat.SetOverrideTag("RenderType", transparent ? "Transparent" : "Opaque");
+            if (transparent) mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); else mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = transparent ? (int)UnityEngine.Rendering.RenderQueue.Transparent
+                : mat.GetFloat("_AlphaClip") > 0f ? (int)UnityEngine.Rendering.RenderQueue.AlphaTest : -1;
+        }
+
+        /// <summary>Loads a kit map and fixes its import settings; null when the file does not exist yet.</summary>
+        static Texture2D LoadKitMap(string path, bool isNormal)
+        {
+            if (!File.Exists(path))
+                return null;
+            AssetDatabase.ImportAsset(path);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            var wanted = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (importer.textureType != wanted || (!isNormal && importer.alphaIsTransparency))
+            {
+                importer.textureType = wanted;
+                if (!isNormal)
+                {
+                    importer.sRGBTexture = true;
+                    importer.alphaSource = TextureImporterAlphaSource.FromInput;
+                    importer.alphaIsTransparency = false;
+                }
+                importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+    }
+}

@@ -1,0 +1,140 @@
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using Workshop.EditorTools;
+
+namespace Workshop.Tests
+{
+    public class MaterialKitTests
+    {
+        const string Temp = "Assets/Game/Tests/Temp";
+        const string KitDir = Temp + "/kit";
+        const string MatDir = Temp + "/Materials";
+        const string TablePath = Temp + "/materials.json";
+
+        [SetUp]
+        public void SetUp()
+        {
+            AssetDatabase.DeleteAsset(Temp);
+            Directory.CreateDirectory(KitDir);
+            Directory.CreateDirectory(MatDir);
+        }
+
+        [TearDown]
+        public void TearDown() => AssetDatabase.DeleteAsset(Temp);
+
+        static string Row(string name, bool maps = false, bool transparent = false, string normal = "") =>
+            "{\"name\":\"" + name + "\",\"color\":[0.5,0.5,0.5],\"metallic\":0.35,\"smoothness\":0.55,\"maps\":" +
+            (maps ? "true" : "false") + ",\"emission\":[0,0,0],\"shadows\":true,\"transparent\":" +
+            (transparent ? "true" : "false") + ",\"texture\":\"\",\"cutout\":false,\"normal\":\"" + normal + "\"}";
+
+        static void WriteTable(params string[] rows) =>
+            File.WriteAllText(TablePath, "{\"materials\":[" + string.Join(",", rows) + "]}");
+
+        static void WritePng(string path)
+        {
+            var tex = new Texture2D(4, 4);
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+            AssetDatabase.ImportAsset(path);
+        }
+
+        static Material Apply(string name)
+        {
+            MaterialKit.Apply(TablePath, KitDir, MatDir);
+            return AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/{name}.mat");
+        }
+
+        [Test]
+        public void Apply_SetsMetallicAsScalar_WithoutGlossMap()
+        {
+            WriteTable(Row("brass"));
+            var mat = Apply("brass");
+            Assert.AreEqual(0.35f, mat.GetFloat("_Metallic"), 1e-4f);
+            Assert.IsNull(mat.GetTexture("_MetallicGlossMap"));
+        }
+
+        [Test]
+        public void Apply_WithMaps_UsesAlbedoAlphaForSmoothness_AndNormalMap()
+        {
+            WriteTable(Row("walnut", maps: true));
+            WritePng($"{KitDir}/walnut_albedo.png");
+            WritePng($"{KitDir}/walnut_normal.png");
+            var mat = Apply("walnut");
+            Assert.AreEqual(1f, mat.GetFloat("_SmoothnessTextureChannel"));
+            Assert.IsNotNull(mat.GetTexture("_BaseMap"));
+            Assert.IsNotNull(mat.GetTexture("_BumpMap"));
+            Assert.IsTrue(mat.IsKeywordEnabled("_NORMALMAP"));
+            Assert.AreEqual(Vector2.one, mat.GetTextureScale("_BaseMap"));
+        }
+
+        [Test]
+        public void Apply_WithMaps_LeavesSlotsEmpty_WhenKitMapsAreMissing()
+        {
+            WriteTable(Row("walnut", maps: true));
+            var mat = Apply("walnut");
+            Assert.IsNull(mat.GetTexture("_BaseMap"));
+            Assert.IsNull(mat.GetTexture("_BumpMap"));
+            Assert.IsFalse(mat.IsKeywordEnabled("_NORMALMAP"));
+        }
+
+        [Test]
+        public void Apply_WithoutMaps_UsesSharedNormalMap_WhenTheTableNamesOne()
+        {
+            WriteTable(Row("book_red", normal: "leather"), Row("book_blue"));
+            WritePng($"{KitDir}/leather_normal.png");
+            MaterialKit.Apply(TablePath, KitDir, MatDir);
+            var red = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/book_red.mat");
+            var blue = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/book_blue.mat");
+            Assert.IsNotNull(red.GetTexture("_BumpMap"));
+            Assert.IsTrue(red.IsKeywordEnabled("_NORMALMAP"));
+            Assert.IsNull(red.GetTexture("_BaseMap"), "colour stays scalar so spine colours remain clues");
+            Assert.IsNull(blue.GetTexture("_BumpMap"));
+        }
+
+        [Test]
+        public void Apply_Transparent_RendersInTransparentQueue()
+        {
+            WriteTable(Row("clear_glass", transparent: true));
+            Assert.GreaterOrEqual(Apply("clear_glass").renderQueue, 3000);
+        }
+
+        [Test]
+        public void Apply_WritesEmissionColour_BlackWhenTheTableHasNone()
+        {
+            WriteTable(Row("cream"), Row("bulb").Replace("\"emission\":[0,0,0]", "\"emission\":[1.5,0.9,0.4]"));
+            MaterialKit.Apply(TablePath, KitDir, MatDir);
+            Assert.AreEqual(Color.black, AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/cream.mat").GetColor("_EmissionColor"));
+            var glow = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/bulb.mat").GetColor("_EmissionColor");
+            Assert.AreEqual(1.5f, glow.r, 1e-3f);
+        }
+
+        [Test]
+        public void Table_CoversEveryMaterialRoomArtUses()
+        {
+            var table = MaterialKit.Load();
+            var missing = Directory.GetFiles("Assets/Game/Art/Materials", "*.mat")
+                .Select(Path.GetFileNameWithoutExtension)
+                .Where(n => !table.ContainsKey(n)).ToArray();
+            Assert.IsEmpty(missing, "materials without a table entry: " + string.Join(", ", missing));
+        }
+
+        [Test]
+        public void Table_KeepsClueTexturesOnTheirOwnMaterials()
+        {
+            var table = MaterialKit.Load();
+            Assert.AreEqual("symbol_star", table["symbol_engraved_star"].texture);
+            Assert.IsTrue(table["emblem_sun"].cutout);
+            Assert.IsTrue(table["book_red"].normal == "leather" && !table["book_red"].maps);
+        }
+
+        [Test]
+        public void CastsShadows_FalseForBulb()
+        {
+            Assert.IsFalse(MaterialKit.CastsShadows("bulb"));
+            Assert.IsTrue(MaterialKit.CastsShadows("walnut"));
+        }
+    }
+}
