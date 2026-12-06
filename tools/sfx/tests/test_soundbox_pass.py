@@ -1,6 +1,9 @@
 """Screening, mastering and looping of soundbox candidates, on real arrays shaped like the models' output."""
+import json
 import os
+import subprocess
 import sys
+import time
 
 import numpy as np
 import pytest
@@ -139,3 +142,102 @@ def test_reel_plays_every_clip_at_its_target():
     spike[100] = 0.5
     with pytest.raises(ValueError):
         sp.reel_audio([("solve", spike)])
+
+
+def write_out_to(tmp_path, monkeypatch):
+    monkeypatch.setattr(sp, "OUT", str(tmp_path / "out"))
+    monkeypatch.setattr(sp, "CANDIDATES", str(tmp_path / "out" / "candidates"))
+
+
+def fake_soundbox(tmp_path, monkeypatch):
+    """An install dir holding the two files the pass runs, so only the render itself is left to fail."""
+    root = tmp_path / "soundbox"
+    for f in ("node_modules/.bin/tsx", "server/src/cli.ts"):
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text("")
+    monkeypatch.setattr(sp, "SOUNDBOX_DIR", str(root))
+
+
+@pytest.mark.parametrize("failure", [subprocess.TimeoutExpired(["tsx"], 900),
+                                     FileNotFoundError(2, "No such file or directory", "tsx")],
+                         ids=["timeout", "missing-binary"])
+def test_render_failures_are_recorded_not_raised(tmp_path, monkeypatch, failure):
+    """A hung or missing renderer costs its take, not the hour-long pass: the error goes into takes.json."""
+    write_out_to(tmp_path, monkeypatch)
+    fake_soundbox(tmp_path, monkeypatch)
+    calls = []
+
+    def fail(cmd, timeout):
+        calls.append(cmd)
+        raise failure
+    monkeypatch.setattr(sp, "run_cli", fail)
+
+    sp.generate(["ui_click"])
+
+    with open(tmp_path / "out" / "candidates" / "ui_click" / "takes.json", encoding="utf-8") as f:
+        book = json.load(f)
+    assert len(calls) == 6 and sorted(book) == ["C1", "C2", "C3", "D1", "D2", "D3"]
+    assert all(type(failure).__name__ in entry["error"] for entry in book.values())
+    result = sp.screen_sound("ui_click")                    # and the screen rejects them as failed renders
+    assert [t["reasons"] for r in result.values() for t in r["takes"]] == [["render failed"]] * 6
+
+
+def test_a_timed_out_render_leaves_nothing_running(tmp_path, monkeypatch):
+    """tsx starts node, which starts audio.cpp. A timeout must stop all of them, or the take recorded as failed
+    keeps rendering next to the next one. A shell waiting on a child stands in for that chain."""
+    monkeypatch.setattr(sp, "SOUNDBOX_DIR", str(tmp_path))
+    marker = "sleep 23.17"
+
+    def running():
+        return subprocess.run(["pgrep", "-f", marker], capture_output=True).returncode == 0
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        sp.run_cli(["/bin/sh", "-c", f"{marker} & wait"], timeout=0.5)
+    deadline = time.time() + 2.0
+    while running() and time.time() < deadline:
+        time.sleep(0.05)
+    assert not running()
+
+
+def test_generate_needs_soundbox_only_when_it_renders(tmp_path, monkeypatch):
+    write_out_to(tmp_path, monkeypatch)
+    missing = tmp_path / "no-soundbox-here"
+    monkeypatch.setattr(sp, "SOUNDBOX_DIR", str(missing))
+    with pytest.raises(SystemExit) as stop:
+        sp.generate(["ui_click"])
+    assert str(missing) in str(stop.value) and "SOUNDBOX_DIR" in str(stop.value)
+    assert not (tmp_path / "out" / "candidates" / "ui_click" / "takes.json").exists()
+
+    # Every take already rendered with today's prompt and seed: nothing to run, so no soundbox needed.
+    spec, book = sp.SOUNDS["ui_click"], {}
+    for label, model in sp.MODELS.items():
+        for k, seed in enumerate(sp.TAKE_SEEDS):
+            path = sp.take_path("ui_click", label, k)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "wb").close()
+            book[f"{label}{k + 1}"] = {"label": label, "source": model.source, "model_id": model.model_id,
+                                       "prompt": spec.prompt, "seed": seed, "gen_s": spec.gen_seconds(label),
+                                       "error": None}
+    sp.save_json(os.path.join(sp.CANDIDATES, "ui_click", "takes.json"), book)
+    sp.generate(["ui_click"])
+
+
+def test_screen_rejects_missing_and_unreadable_takes(tmp_path, monkeypatch):
+    """takes.json says these rendered, but one file is gone and one is cut off mid-header: rejected, not fatal."""
+    write_out_to(tmp_path, monkeypatch)
+    book = {f"C{k + 1}": {"label": "C", "source": "stable-audio-3-sfx", "model_id": "audiocpp-stable-audio-3-sfx",
+                          "prompt": "a brass dial", "seed": seed, "gen_s": 1.0, "error": None}
+            for k, seed in enumerate(sp.TAKE_SEEDS)}
+    sp.save_json(os.path.join(sp.CANDIDATES, "dial_turn", "takes.json"), book)
+    os.makedirs(os.path.dirname(sp.take_path("dial_turn", "C", 0)), exist_ok=True)
+    dial = 0.5 * foley.peak_normal(foley.dial_turn(np.random.default_rng(1)))
+    foley.write(sp.take_path("dial_turn", "C", 0), model_take(dial))
+    with open(sp.take_path("dial_turn", "C", 2), "wb") as f:
+        f.write(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+
+    result = sp.screen_sound("dial_turn")
+
+    assert {t["take"]: t["reasons"] for t in result["C"]["takes"]} == \
+        {"C1": [], "C2": ["render failed"], "C3": ["unreadable"]}
+    assert result["C"]["keep"] == "C1"
+    assert result["D"] == {"takes": [], "keep": None}

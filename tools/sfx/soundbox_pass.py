@@ -24,6 +24,7 @@ import sys
 import time
 import zlib
 from dataclasses import dataclass, field
+from signal import SIGKILL
 
 import numpy as np
 from pedalboard import BrickwallLimiter, Pedalboard
@@ -54,6 +55,7 @@ MODELS = {
     "D": Model("midashenglm-gen", "audiocpp-midashenglm-gen", "Apache-2.0 (with the model card's use restrictions)"),
 }
 TAKE_SEEDS = (101, 202, 303)
+RENDER_TIMEOUT_S = 900           # one take; the slowest real one (a 62 s bed) took about 25 s
 
 
 @dataclass(frozen=True)
@@ -546,40 +548,79 @@ def save_json(path, data):
         f.write("\n")
 
 
-def render(model, prompt, seconds, seed, path):
-    """One take through soundbox's CLI. One process at a time: each loads its model, renders, and exits."""
+def soundbox_tsx():
+    """soundbox's tsx, or a SystemExit that says what is missing and where it was looked for."""
     tsx = os.path.join(SOUNDBOX_DIR, "node_modules", ".bin", "tsx")
+    missing = [p for p in (tsx, os.path.join(SOUNDBOX_DIR, "server", "src", "cli.ts")) if not os.path.isfile(p)]
+    if missing:
+        raise SystemExit(f"soundbox is not installed at {SOUNDBOX_DIR} (missing {', '.join(missing)}). Install it "
+                         f"there (git clone, npm ci, model install audiocpp, pull both models) or point "
+                         f"SOUNDBOX_DIR at an existing install.")
+    return tsx
+
+
+def run_cli(cmd, timeout):
+    """subprocess.run for soundbox's CLI, except that a timeout (or Ctrl-C) kills the whole process group: tsx starts
+    node, which starts audio.cpp, and killing tsx alone would leave that render running next to the next one."""
+    with subprocess.Popen(cmd, cwd=SOUNDBOX_DIR, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          start_new_session=True) as proc:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except BaseException:                # in its own session the render no longer gets the terminal's Ctrl-C
+            try:
+                os.killpg(proc.pid, SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def render(model, prompt, seconds, seed, path, tsx):
+    """One take through soundbox's CLI -> (seconds it took, None or why it failed). One process at a time: each
+    loads its model, renders, and exits. A failure, a timeout included, is returned for takes.json, never raised."""
     cmd = [tsx, "server/src/cli.ts", "run", model.model_id, prompt, "--out", path,
            "--duration", f"{seconds:g}", "--seed", str(seed), "-y"]
     t0 = time.time()
-    done = subprocess.run(cmd, cwd=SOUNDBOX_DIR, capture_output=True, text=True, timeout=900)
+    try:
+        done = run_cli(cmd, timeout=RENDER_TIMEOUT_S)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return round(time.time() - t0, 1), f"{type(e).__name__}: {e}"[:400]
     error = None if done.returncode == 0 and os.path.exists(path) else (done.stderr or done.stdout)[-400:].strip()
-    return round(time.time() - t0, 1), error
+    return round(time.time() - t0, 1), error or None
 
 
 def generate(names, force=False):
+    """Render every take whose model, prompt, seed or length changed (or that failed last time), model by model."""
+    todo = []
     for label, model in MODELS.items():
         for name in names:
             spec = SOUNDS[name]
-            book_path = os.path.join(CANDIDATES, name, "takes.json")
-            book = load_json(book_path, {})
+            book = load_json(os.path.join(CANDIDATES, name, "takes.json"), {})
             for k, seed in enumerate(TAKE_SEEDS):
                 key = f"{label}{k + 1}"
-                path = take_path(name, label, k)
                 want = {"label": label, "source": model.source, "model_id": model.model_id, "prompt": spec.prompt,
                         "seed": seed, "gen_s": spec.gen_seconds(label)}
                 old = book.get(key, {})
-                if not force and os.path.exists(path) and all(old.get(f) == v for f, v in want.items()) \
-                        and not old.get("error"):
+                if not force and os.path.exists(take_path(name, label, k)) and not old.get("error") \
+                        and all(old.get(f) == v for f, v in want.items()):
                     continue
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                if os.path.exists(path):
-                    os.remove(path)
-                render_s, error = render(model, spec.prompt, spec.gen_seconds(label), seed, path)
-                book[key] = dict(want, path=os.path.relpath(path, OUT), render_s=render_s, error=error)
-                save_json(book_path, book)
-                print(f"{name:12s} {key}  seed {seed:4d}  {render_s:5.1f} s  {'ERROR ' + error if error else 'ok'}",
-                      flush=True)
+                todo.append((name, label, k, key, model, want))
+    if not todo:
+        return
+    tsx = soundbox_tsx()                    # before the first render, not an hour in
+    for name, label, k, key, model, want in todo:
+        path = take_path(name, label, k)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.exists(path):
+            os.remove(path)
+        render_s, error = render(model, want["prompt"], want["gen_s"], want["seed"], path, tsx)
+        book_path = os.path.join(CANDIDATES, name, "takes.json")
+        book = load_json(book_path, {})
+        book[key] = dict(want, path=os.path.relpath(path, OUT), render_s=render_s, error=error)
+        save_json(book_path, book)
+        print(f"{name:12s} {key}  seed {want['seed']:4d}  {render_s:5.1f} s  {'ERROR ' + error if error else 'ok'}",
+              flush=True)
 
 
 # ---------- screen ----------
@@ -595,10 +636,18 @@ def screen_sound(name):
             entry = book.get(key)
             if entry is None:
                 continue
-            if entry.get("error"):
+            path = take_path(name, label, k)
+            if entry.get("error") or not os.path.exists(path):
                 takes.append({"take": key, "seed": entry["seed"], "reasons": ["render failed"], "metrics": {}})
                 continue
-            x, rate = read_native(take_path(name, label, k))
+            try:
+                x, rate = read_native(path)
+                if x.size == 0:
+                    raise ValueError("no audio frames")
+            except (OSError, ValueError, RuntimeError) as e:          # pedalboard: ValueError for a broken file
+                takes.append({"take": key, "seed": entry["seed"], "reasons": ["unreadable"], "metrics": {},
+                              "error": str(e)[:200]})
+                continue
             s = screen(name, x, rate)
             takes.append({"take": key, "seed": entry["seed"], "reasons": s.reasons, "metrics": s.metrics,
                           "rate": rate, "channels": int(x.shape[0])})
