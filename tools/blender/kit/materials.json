@@ -2,7 +2,7 @@
  "materials": [
   {
    "name": "floor",
-   "color": [1, 1, 1],
+   "color": [0.21, 0.14, 0.085],
    "metallic": 0,
    "smoothness": 0.35,
    "maps": true,
@@ -12,11 +12,12 @@
    "texture": "",
    "cutout": false,
    "emission_map": false,
-   "normal": ""
+   "normal": "",
+   "uv_metres": 2.0
   },
   {
    "name": "wallpaper",
-   "color": [1, 1, 1],
+   "color": [0.265, 0.32, 0.255],
    "metallic": 0,
    "smoothness": 0.08,
    "maps": true,
@@ -26,7 +27,8 @@
    "texture": "",
    "cutout": false,
    "emission_map": false,
-   "normal": ""
+   "normal": "",
+   "uv_metres": 1.0
   },
   {
    "name": "ceiling",
@@ -44,7 +46,7 @@
   },
   {
    "name": "walnut",
-   "color": [1, 1, 1],
+   "color": [0.3, 0.19, 0.115],
    "metallic": 0,
    "smoothness": 0.4,
    "maps": true,
@@ -58,7 +60,7 @@
   },
   {
    "name": "dark_walnut",
-   "color": [0.45, 0.4, 0.38],
+   "color": [0.17, 0.1, 0.062],
    "metallic": 0,
    "smoothness": 0.45,
    "maps": true,
@@ -114,7 +116,7 @@
   },
   {
    "name": "paper",
-   "color": [1, 1, 1],
+   "color": [0.85, 0.8, 0.68],
    "metallic": 0,
    "smoothness": 0.1,
    "maps": true,

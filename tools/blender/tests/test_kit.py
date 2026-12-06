@@ -1,0 +1,302 @@
+"""Kit tests. They run inside Blender (see run_tests.py), each on a freshly reset scene.
+
+The synthetic prop `t_good` lives in a spec dict of its own, in props.json's (Unity) frame: a 0.4 x 0.3 x 0.2 m
+box on the floor in front of the wall with a hinged `Lid` part. In Blender that is a body 0.4 wide (X),
+0.2 deep (from y = -0.2 to 0) and 0.28 tall, with the lid on top and its pivot on the back top edge.
+"""
+import copy
+import math
+import os
+import tempfile
+import unittest
+
+import bmesh
+import bpy
+from mathutils import Vector
+
+import kit
+
+SPEC = {
+    "t_good": {
+        "size": [0.4, 0.3, 0.2], "center": [0, 0.15, -0.1], "small": False,
+        "parts": {"Lid": {"pivot": [0, 0.3, 0], "euler": [0, 0, 0], "size": [0.4, 0.02, 0.2],
+                          "center": [0, 0.29, -0.1]}},
+        "anchors": {}, "lights": [],
+    },
+}
+
+
+def build_good(lift=0.0, part=True, lid_col=True, body_col=True, pivot=(0, 0, 0.3), body_col_size=None):
+    kit.reset("t_good")
+    kit.root("t_good")
+    kit.box("body", (0.4, 0.2, 0.28), (0, -0.1, 0.14 + lift), mat="walnut")
+    lid = kit.box("lid", (0.4, 0.2, 0.02), (0, -0.1, 0.29 + lift), mat="dark_walnut")
+    lid_parent = kit.part("Lid", [lid], (pivot[0], pivot[1], pivot[2] + lift)) if part else None
+    if body_col:
+        size = body_col_size or (0.4, 0.2, 0.28)
+        kit.col("body", size, (0, -0.1, size[2] / 2 + lift))
+    if lid_col:
+        kit.col("Lid", (0.4, 0.2, 0.02), (0, -0.1, 0.29 + lift), parent=lid_parent)
+
+
+def mentions(problems, *words):
+    return any(all(w.lower() in p.lower() for w in words) for p in problems)
+
+
+def raw_object(name, mat_names, size=0.1):
+    """A plain cube made without kit helpers (no UVs), with the given material slots."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=size)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    for m in mat_names:
+        me.materials.append(bpy.data.materials.get(m) or bpy.data.materials.new(m))
+    return obj
+
+
+def uv_span(obj, axis):
+    """UV extent (u, v) over the faces whose normal points along +axis (0 = X, 1 = Y, 2 = Z)."""
+    me = obj.data
+    uv = me.uv_layers.active.data
+    us, vs = [], []
+    for poly in me.polygons:
+        if poly.normal[axis] > 0.99:
+            for li in poly.loop_indices:
+                us.append(uv[li].uv[0])
+                vs.append(uv[li].uv[1])
+    return max(us) - min(us), max(vs) - min(vs)
+
+
+def plain_cube(mat_name, size=1.0):
+    kit.reset("t_uv")
+    obj = kit.box("cube", (size, size, size), (0, 0, size / 2), bevel=0, mat=mat_name)
+    return obj
+
+
+class CheckTests(unittest.TestCase):
+    def test_check_passes_for_a_good_prop(self):
+        build_good()
+        self.assertEqual(kit.check("t_good", spec=SPEC), [])
+
+    def test_check_reports_missing_part(self):
+        build_good(part=False, lid_col=False)
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "Lid", "missing"), problems)
+
+    def test_check_reports_size_out_of_tolerance(self):
+        build_good()
+        spec = copy.deepcopy(SPEC)
+        spec["t_good"]["size"] = [v * 1.2 for v in spec["t_good"]["size"]]
+        problems = kit.check("t_good", spec=spec)
+        self.assertTrue(mentions(problems, "size"), problems)
+
+    def test_check_reports_emissive_mixed_with_other_material(self):
+        build_good()
+        lamp = kit.box("lamp", (0.05, 0.05, 0.05), (0, -0.1, 0.1), mat="walnut")
+        lamp.data.materials.append(kit.mat("bulb"))
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "lamp", "bulb"), problems)
+
+    def test_check_accepts_emissive_on_its_own_object(self):
+        build_good()
+        kit.box("bulb_glass", (0.05, 0.05, 0.05), (0, -0.1, 0.1), mat="bulb")
+        self.assertEqual(kit.check("t_good", spec=SPEC), [])
+
+    def test_check_reports_part_without_col(self):
+        build_good(lid_col=False)
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "Lid", "COL_"), problems)
+
+    def test_check_reports_body_without_col(self):
+        build_good(body_col=False)
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "body", "COL_"), problems)
+
+    def test_check_reports_unknown_material(self):
+        build_good()
+        obj = raw_object("odd", ["not_a_kit_material"])
+        kit.uv_box(obj, metres_per_uv=0.5)
+        obj.parent = bpy.data.objects["t_good"]
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "not_a_kit_material"), problems)
+
+    def test_check_reports_object_without_material(self):
+        build_good()
+        obj = raw_object("bare", [])
+        obj.parent = bpy.data.objects["t_good"]
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "bare", "material"), problems)
+
+    def test_check_reports_textured_object_without_uvs(self):
+        build_good()
+        obj = raw_object("no_uv", ["walnut"])
+        obj.data.materials[0] = kit.mat("walnut")
+        obj.parent = bpy.data.objects["t_good"]
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "no_uv", "UV"), problems)
+
+    def test_check_reports_pivot_more_than_5mm_off(self):
+        build_good(pivot=(0, 0, 0.306))
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "Lid", "pivot"), problems)
+
+    def test_check_accepts_pivot_within_5mm(self):
+        build_good(pivot=(0.003, 0, 0.303))
+        self.assertEqual(kit.check("t_good", spec=SPEC), [])
+
+    def test_check_reports_floating(self):
+        build_good(lift=0.02)
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "floating"), problems)
+
+    def test_check_reports_sinking(self):
+        build_good(lift=-0.02)
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "sinking"), problems)
+
+    def test_check_reports_body_col_covering_a_clickable_part(self):
+        build_good(body_col_size=(0.4, 0.2, 0.3))   # the body box swallows the lid's centre
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "COL_body", "Lid"), problems)
+
+    def test_check_reports_col_covering_an_anchored_item(self):
+        spec = copy.deepcopy(SPEC)
+        spec["t_good"]["anchors"] = {"t_item": [0.1, 0.1, -0.1]}
+        spec["t_item"] = {"size": [0.04, 0.02, 0.04], "center": [0, 0.01, 0], "small": True,
+                          "parts": {}, "anchors": {}, "lights": []}
+        build_good()
+        problems = kit.check("t_good", spec=spec)
+        self.assertTrue(mentions(problems, "COL_body", "t_item"), problems)
+
+    def test_check_reports_triangle_budget(self):
+        spec = copy.deepcopy(SPEC)
+        spec["t_good"]["small"] = True
+        build_good()
+        kit.cyl("dense", 0.05, 0.05, (0, -0.1, 0.1), segments=2000, bevel=0, mat="brass")
+        problems = kit.check("t_good", spec=spec)
+        self.assertTrue(mentions(problems, "triangles", "5000"), problems)
+
+    def test_check_reports_object_outside_the_root(self):
+        build_good()
+        obj = raw_object("stray", ["walnut"])
+        kit.uv_box(obj)
+        problems = kit.check("t_good", spec=SPEC)
+        self.assertTrue(mentions(problems, "stray", "root"), problems)
+
+    def test_check_reports_unknown_id(self):
+        build_good()
+        self.assertTrue(mentions(kit.check("t_nothing", spec=SPEC), "t_nothing"))
+
+
+class NoteTests(unittest.TestCase):
+    def test_the_four_notes_share_one_spec(self):
+        spec = kit.props()
+        for n in ("note2", "note3", "note4"):
+            for key in ("size", "center", "small", "parts"):
+                self.assertEqual(spec[n][key], spec["note1"][key], (n, key))
+
+    def test_note_checks_against_note1(self):
+        self.assertEqual(kit.spec_key("note"), "note1")
+        self.assertEqual(kit.spec_key("safe"), "safe")
+        kit.reset("note")
+        kit.root("note")
+        kit.box("sheet", (0.16, 0.12, 0.01), (0, 0, 0.005), bevel=0, mat="paper")
+        kit.col("sheet", (0.16, 0.12, 0.01), (0, 0, 0.005))
+        self.assertEqual(kit.check("note"), [])
+
+
+class UvTests(unittest.TestCase):
+    def test_uv_box_density(self):
+        cube = plain_cube("walnut")
+        for axis in range(3):
+            u, v = uv_span(cube, axis)
+            self.assertAlmostEqual(u, 2.0, places=4)
+            self.assertAlmostEqual(v, 2.0, places=4)
+
+    def test_uv_box_uses_the_material_density(self):
+        floor = plain_cube("floor")
+        self.assertAlmostEqual(uv_span(floor, 2)[0], 0.5, places=4)
+        wallpaper = plain_cube("wallpaper")
+        self.assertAlmostEqual(uv_span(wallpaper, 1)[1], 1.0, places=4)
+
+    def test_uv_box_explicit_density_wins(self):
+        cube = plain_cube("floor")
+        kit.uv_box(cube, metres_per_uv=0.25)
+        self.assertAlmostEqual(uv_span(cube, 0)[0], 4.0, places=4)
+
+    def test_grain_follows_the_longest_axis(self):
+        kit.reset("t_uv")
+        leg = kit.box("leg", (0.05, 0.05, 0.7), (0, 0, 0.35), bevel=0, mat="walnut")
+        u, v = uv_span(leg, 1)   # front face: U (the grain) runs up the leg
+        self.assertAlmostEqual(u, 1.4, places=4)
+        self.assertAlmostEqual(v, 0.1, places=4)
+
+    def test_wallpaper_stays_upright_on_a_narrow_wall(self):
+        kit.reset("t_uv")
+        pier = kit.box("pier", (0.4, 0.1, 2.0), (0, 0, 1.0), bevel=0, mat="wallpaper")
+        u, v = uv_span(pier, 1)
+        self.assertAlmostEqual(u, 0.4, places=4)
+        self.assertAlmostEqual(v, 2.0, places=4)
+
+    def test_decal_maps_the_whole_texture_once(self):
+        kit.reset("t_uv")
+        d = kit.decal("sym", (0.04, 0.03), (0, -0.1, 0.2), (0, -1, 0), "symbol_star")
+        uvs = [tuple(round(c, 5) for c in l.uv) for l in d.data.uv_layers.active.data]
+        self.assertEqual(sorted(set(uvs)), [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)])
+        self.assertLess(d.data.polygons[0].normal.y, -0.99)
+        xs = [(d.matrix_world @ v.co).x for v in d.data.vertices]
+        self.assertAlmostEqual(max(xs) - min(xs), 0.04, places=5)
+
+
+class HelperTests(unittest.TestCase):
+    def test_mat_unknown_name_raises(self):
+        kit.reset("t_mat")
+        with self.assertRaises(KeyError):
+            kit.mat("not_a_kit_material")
+
+    def test_mat_is_created_once_with_the_table_name(self):
+        kit.reset("t_mat")
+        a = kit.mat("brass")
+        self.assertIs(kit.mat("brass"), a)
+        self.assertEqual(a.name, "brass")
+
+    def test_part_parents_objects_under_an_empty_at_the_pivot(self):
+        kit.reset("t_part")
+        root = kit.root("t_part")
+        lid = kit.box("lid", (0.4, 0.2, 0.02), (0, -0.1, 0.29), mat="walnut")
+        p = kit.part("Lid", [lid], (0, 0, 0.3))
+        bpy.context.view_layer.update()
+        self.assertEqual(p.type, "EMPTY")
+        self.assertEqual(p.name, "Lid")
+        self.assertIs(p.parent, root)
+        self.assertIs(lid.parent, p)
+        self.assertLess((p.matrix_world.translation - Vector((0, 0, 0.3))).length, 1e-6)
+        self.assertLess((lid.matrix_world.translation - Vector((0, -0.1, 0.29))).length, 1e-6)
+
+    def test_col_is_a_named_box_hidden_in_renders(self):
+        kit.reset("t_col")
+        kit.root("t_col")
+        c = kit.col("body", (0.4, 0.2, 0.3), (0, -0.1, 0.15))
+        self.assertEqual(c.name, "COL_body")
+        self.assertTrue(c.hide_render)
+        self.assertEqual(len(c.data.vertices), 8)
+        self.assertIs(c.parent, bpy.data.objects["t_col"])
+
+    def test_spec_converts_to_the_blender_frame(self):
+        s = kit.spec("door")
+        self.assertAlmostEqual(s["size"].z, 2.26, places=4)   # Unity Y (height) is Blender Z
+        self.assertAlmostEqual(s["parts"]["Door"]["pivot"].y, -0.04, places=4)
+
+    def test_export_writes_the_fbx(self):
+        build_good()
+        with tempfile.TemporaryDirectory() as out:
+            path = kit.export("t_good", out_dir=out)
+            self.assertEqual(path, os.path.join(out, "t_good.fbx"))
+            self.assertGreater(os.path.getsize(path), 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()
