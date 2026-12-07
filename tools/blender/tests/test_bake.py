@@ -3,6 +3,8 @@
 They run inside Blender (see run_tests.py) at 512 px, so each generator draws its tile at a quarter of its
 baked resolution: the same physical scales, fewer pixels.
 """
+import os
+import re
 import unittest
 
 import numpy as np
@@ -11,6 +13,8 @@ import kit
 from kit import bake
 
 LUMA = np.array([0.2126, 0.7152, 0.0722])
+STRINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+                       "Assets", "Game", "Localization", "Source", "strings.tsv")
 
 
 def generate(name, n=512):
@@ -147,7 +151,11 @@ class SheetTests(unittest.TestCase):
         self.assertLess(ink[v > h].mean(), 0.0005, "nothing written beyond the label")
 
     def test_label_text_is_the_examine_text(self):
-        self.assertEqual(bake.LABEL_TEXT, "수리 대기")
+        """obj.gear_jar (strings.tsv, the text the game shows) quotes what the lid's label reads."""
+        with open(STRINGS, encoding="utf-8") as f:
+            header, *lines = [line.rstrip("\n").split("\t") for line in f]
+        text = next(cols for cols in lines if cols[0] == "obj.gear_jar")[header.index("ko")]
+        self.assertEqual(re.findall(r"'([^']+)'", text), [bake.LABEL_TEXT], text)
         self.assertTrue(all(ch in bake.LABEL_GLYPHS for ch in bake.LABEL_TEXT if ch != " "))
 
 
