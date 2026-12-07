@@ -14,16 +14,21 @@ What the game drives (Assets/Game/Art/README.md, props.json):
                   small key lies on the floor (anchor small_key); it runs clear of the floor and the shelf above.
     anchors       small_key on the compartment floor, gear_jar on the third shelf (kept free of books).
 
-Construction: plinth with a base moulding, carcass sides, tongue-and-groove backboards, a face frame (outer stiles,
-a centre stile carried up as the upright between the two bays, rails as shelf lips), shelves per bay (graduated:
-the top bay is the shortest), a moulded cornice. The plinth's back corners are notched 22 mm deep (SKIRTING_T) so
-the room's skirting runs to the carcass sides. The base has two matching fielded panels in bolection-moulded
-openings: the left one is fixed, the right one is the Panel; both are shaded at 5 degrees so the fielding reads.
+Construction: plinth with a base moulding, carcass sides, tongue-and-groove backboards, a face frame (outer stiles;
+a muntin between the base openings and, above the base rail, a centre stile to the top in front of the upright
+between the bays; bottom, base and top rails and the shelf lips, which abut the stiles), shelves per bay
+(graduated: the top bay is the shortest), a moulded cornice. build() raises unless the face frame closes round its
+openings: no two frame pieces share front area, rays from the front across the frame all meet it, none meets a
+frame piece inside an opening. The plinth's back corners are notched 22 mm deep (SKIRTING_T) so the room's skirting
+runs to the carcass sides. The base has two matching fielded panels in bolection-moulded openings: the left one is
+fixed, the right one is the Panel; both are shaded at 5 degrees so the fielding reads.
 Filler books stand in the face frame's openings, below the lip or rail above them (CLEARANCE), shorter than the
 clue books; they never share a clue colour family next to one and leave the jar's place free. Some lean on a
-neighbour, some carry a dark leather title label (no gilt: the four clue books are the only gilt ones), some show
-rubbed heads and tails. build() raises if any filler or clue book touches the case or another book (BVH, with
-resting contact eroded 0.3 mm). Spines are rounded (1.2 mm and up); boards have 1.5 mm bevels, the plinth 2.5 mm.
+neighbour, some carry a dark leather title label (no gilt: the four clue books are the only gilt ones). Only the
+clue books are worn (strings.tsv obj.bookshelf: "only the four books of a different colour have worn spines"):
+rubbed head and tail caps, hinges and band crests in the paler leather under the dye (WORN); the fillers are
+unworn. build() raises if any filler or clue book touches the case or another book (BVH, with resting contact
+eroded 0.3 mm). Spines are rounded (1.2 mm and up); boards have 1.5 mm bevels, the plinth 2.5 mm.
 """
 import math
 import random
@@ -81,9 +86,10 @@ AVOID_NEXT = {"book_red": {"book_oxblood", "book_umber", "book_plum"}, "book_gre
 LABEL = {"book_ochre": "book_oxblood", "book_sand": "book_oxblood", "book_moss": "book_black",
          "book_slate": "book_oxblood", "book_umber": "book_black", "book_oxblood": "book_black",
          "book_plum": "book_black"}                  # title label leather per spine: dark, never gilt
-RUBBED = {"book_umber": "book_ochre", "book_oxblood": "book_umber", "book_plum": "book_slate",
-          "book_slate": "book_sand", "book_moss": "book_sand", "book_ochre": "book_sand", "book_sand": "book_ochre"}
-TRIM_MATS = ("book_black", "book_oxblood", "book_ochre", "book_umber", "book_slate", "book_sand")
+WORN = {"tree": "book_sand", "sun": "book_sand", "moon": "book_umber", "wave": "book_sand"}
+# rubbed leather on the clue books: the paler leather under the dye (black leather rubs to brown). Only the four
+# clue books are worn (strings.tsv obj.bookshelf); the fillers are not.
+TRIM_MATS = ("book_black", "book_oxblood")
 
 CORNICE = [(0.0, 0.0), (0.006, 0.0), (0.006, 0.010), (0.0095, 0.0125), (0.0105, 0.016), (0.0095, 0.0195),
            (0.0110, 0.0225), (0.0150, 0.034), (0.0210, 0.046), (0.0290, 0.0555), (0.0360, 0.060), (0.0360, 0.064),
@@ -178,7 +184,11 @@ def carcass():
         p.append(box_lohi("side", (x0, FRONT + FACE_T, PLINTH_H), (x1, BACK, TOP_Z)))
         x0, x1 = sorted((s * STILE_IN, s * HALF))
         p.append(box_lohi("stile", (x0, FRONT, PLINTH_H), (x1, FRONT + FACE_T, TOP_Z)))
-    p.append(box_lohi("centre_stile", (-MID, FRONT, FLOOR_TOP), (MID, FRONT + FACE_T, TOP_Z - TOP_RAIL_H)))
+    # The centre of the face frame: a muntin between the base openings (under the base rail), and the centre stile
+    # from the base rail to the top, which the shelf lips and the top rails abut. No two frame pieces share front
+    # area (face_frame_check).
+    p.append(box_lohi("base_muntin", (-MID, FRONT, FLOOR_TOP), (MID, FRONT + FACE_T, OPENING[3])))
+    p.append(box_lohi("centre_stile", (-MID, FRONT, SHELVES[0]), (MID, FRONT + FACE_T, TOP_Z)))
     inner = HALF - SIDE_T
     # Backboards: tongue-and-groove, their bevels read as the V joints.
     n = 13
@@ -219,14 +229,186 @@ def carcass():
     return p, fielded_panel("fixed_panel", -x1 + PANEL_GAP, -x0 - PANEL_GAP, z0 + PANEL_GAP, z1 - PANEL_GAP)
 
 
+FRAME_PIECES = ("stile", "base_muntin", "centre_stile", "bottom_rail", "base_rail", "shelf_lip", "top_rail")
+
+
+def openings():
+    """The face frame's openings (x0, x1, z0, z1): the two base openings and, per bay side, the space from a shelf
+    top (or the base rail) up to the lip or top rail above it."""
+    tops = list(SHELVES) + [TOP_Z - TOP_RAIL_H + LIP_H]
+    rects = [(MID, STILE_IN, FLOOR_TOP, OPENING[3])]
+    rects += [(MID, STILE_IN, lo, hi - LIP_H) for lo, hi in zip(tops, tops[1:])]
+    return [(x0, x1, z0, z1) for a, b, z0, z1 in rects for x0, x1 in ((a, b), (-b, -a))]
+
+
+def face_frame_check(case):
+    """Raise unless the face frame closes round its openings: no two frame pieces share front area (no coplanar
+    overlap to z-fight), every ray from the front across the frame (outline -HALF..HALF, PLINTH_H..TOP_Z, openings
+    left out, and the 2 mm arris band round each opening, where the pieces' 1.5 mm bevels round the opening's
+    edges and corners) meets the case within 5 mm of the front plane (no hole or slot), and no frame piece reaches
+    into an opening (rays in a 10 mm band inside each opening's edge meet no frame piece). The 2 mm ray grid is
+    offset by 0.7 mm, so no ray runs exactly along a joint between two pieces."""
+    frame = [o for o in case if o.name.split(".")[0] in FRAME_PIECES]
+    rects = []
+    for o in frame:
+        pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
+        lo, hi = [Vector([f(p[i] for p in pts) for i in range(3)]) for f in (min, max)]
+        if lo.y < FRONT - 1e-6 or hi.y > FRONT + FACE_T + 1e-6:
+            raise RuntimeError(f"face frame piece {o.name} leaves the frame's depth: y {lo.y:.4f}..{hi.y:.4f}")
+        rects.append((o.name, lo.x, hi.x, lo.z, hi.z))
+    for i, (na, ax0, ax1, az0, az1) in enumerate(rects):
+        for nb, bx0, bx1, bz0, bz1 in rects[i + 1:]:
+            w, h = min(ax1, bx1) - max(ax0, bx0), min(az1, bz1) - max(az0, bz0)
+            if w > 1e-6 and h > 1e-6:
+                raise RuntimeError(f"face frame pieces {na} and {nb} overlap on the front plane over {w * 1000:.1f} x "
+                                   f"{h * 1000:.1f} mm at x {max(ax0, bx0):.4f}, z {max(az0, bz0):.4f}")
+    case_tree = BVHTree.FromPolygons(*geometry(case))
+    frame_tree = BVHTree.FromPolygons(*geometry(frame))
+    holes = openings()
+    ahead, d, step = FRONT - 0.1, Vector((0.0, 1.0, 0.0)), 0.002
+    xs = [-HALF + 0.0007 + i * step for i in range(int(2 * HALF / step))]
+    zs = [PLINTH_H + 0.0007 + i * step for i in range(int((TOP_Z - PLINTH_H) / step))]
+    gaps, intrusions, rays = [], [], 0
+    arris = 0.002
+    for x in xs:
+        cols = [(z0, z1) for x0, x1, z0, z1 in holes if x0 < x < x1]
+        near = [(z0, z1) for x0, x1, z0, z1 in holes if x0 - arris < x < x1 + arris]
+        for z in zs:
+            hole = next(((z0, z1) for z0, z1 in cols if z0 < z < z1), None)
+            if hole is None and any(z0 - arris < z < z1 + arris for z0, z1 in near):
+                continue
+            if hole is None:
+                rays += 1
+                hit = case_tree.ray_cast(Vector((x, ahead, z)), d, 0.2)
+                if hit[0] is None or hit[0].y > FRONT + 0.005:
+                    gaps.append((x, z, None if hit[0] is None else hit[0].y - FRONT))
+            elif z - hole[0] < 0.01 or hole[1] - z < 0.01 or min(abs(abs(x) - a) for a in (MID, STILE_IN)) < 0.01:
+                rays += 1
+                if frame_tree.ray_cast(Vector((x, ahead, z)), d, 0.2)[0] is not None:
+                    intrusions.append((x, z))
+    if gaps:
+        x, z, depth = gaps[0]
+        raise RuntimeError(f"hole in the face frame: {len(gaps)} of {rays} rays pass the front plane, e.g. at x "
+                           f"{x:.4f}, z {z:.4f} (" + ("nothing behind" if depth is None else
+                                                      f"meets the case {depth * 1000:.1f} mm back") + ")")
+    if intrusions:
+        x, z = intrusions[0]
+        raise RuntimeError(f"a face frame piece reaches into an opening: {len(intrusions)} rays, e.g. x {x:.4f}, "
+                           f"z {z:.4f}")
+    print(f"bookshelf face frame: {len(frame)} pieces, no overlap; {rays} rays, no hole, no piece in an opening")
+
+
 # ---------- books ----------
+
+def spine_section(bm, z0, y_front, r):
+    """The spine's cross-section as built (the verts on its bottom from side to side round the front): [(x, y)]
+    left to right, with points added every ~3.5 mm along the flat, and each point's outward normal."""
+    pts = sorted({(round(v.co.x, 7), round(v.co.y, 7)) for v in bm.verts
+                  if abs(v.co.z - z0) < 1e-6 and v.co.y < y_front + r + 1e-6})
+    flat = [i for i in range(len(pts) - 1) if abs(pts[i][1] - y_front) < 1e-7 and abs(pts[i + 1][1] - y_front) < 1e-7]
+    if len(flat) != 1:
+        raise RuntimeError(f"spine section: expected one flat front segment, found {len(flat)}")
+    i = flat[0]
+    (xa, _), (xb, _) = pts[i], pts[i + 1]
+    n = max(1, round((xb - xa) / 0.0035))
+    pts = pts[:i + 1] + [(xa + (xb - xa) * k / n, y_front) for k in range(1, n)] + pts[i + 1:]
+    out = []
+    for k, (px, py) in enumerate(pts):
+        a, b = pts[max(k - 1, 0)], pts[min(k + 1, len(pts) - 1)]
+        tx, ty = b[0] - a[0], b[1] - a[1]
+        nx, ny = ty, -tx                            # left-to-right round the front: (ty, -tx) points out
+        ln = math.hypot(nx, ny)
+        out.append(((px, py), (nx / ln, ny / ln)))
+    return out
+
+
+def spine_wear(kind, x, z0, section):
+    """Rubbed leather on a clue book's spine (strings.tsv obj.bookshelf: only these four books have worn spines),
+    0.4 mm proud of the spine: head and tail caps with ragged edges, deeper at the spine's corners; rubbed hinges
+    along the rounded corners, on from the caps and in stretches between the bands; the crests of the raised bands
+    rubbed in patches. The hinge wear keeps 0.7 mm clear of each band and its gilt rules (they wrap the corners);
+    the emblem panel's flat stays clear."""
+    w, d, h = BOOK
+    rng = random.Random("wear-" + kind)
+    n = len(section)
+    xs = [p[0] for p, _ in section]
+    edge = [(2 * abs(px - x) / w) ** 4 for px in xs]             # 0 at the middle, 1 at the spine's sides
+
+    def ragged(base, corner, jitter):
+        """A cap edge's depth per section column: deeper at the corners, a slow wave and a little grain, smoothed
+        (a soft rubbed edge, not a torn one)."""
+        phase, waves = rng.uniform(0.0, 2 * math.pi), rng.uniform(1.2, 2.2)
+        raw = [base + corner * e + 0.6 * jitter * math.sin(phase + 2 * math.pi * waves * (px - x) / w)
+               + rng.uniform(-0.4 * jitter, 0.4 * jitter) for e, px in zip(edge, xs)]
+        for _ in range(2):
+            raw = [0.25 * raw[max(k - 1, 0)] + 0.5 * raw[k] + 0.25 * raw[min(k + 1, n - 1)] for k in range(n)]
+        return raw
+
+    def at(k, z, off=0.0004):
+        (px, py), (nx, ny) = section[k]
+        return Vector((px + off * nx, py + off * ny, z))
+
+    bm = bmesh.new()
+
+    def quad(ps):                       # corners counter-clockwise seen from outside: the normal points out
+        bm.faces.new([bm.verts.new(p) for p in ps])
+
+    def strip(ka, kb, lo_a, hi_a, lo_b, hi_b):
+        """A band of wear between section columns ka and kb (any order), from lo to hi on each."""
+        if ka > kb:
+            ka, kb, lo_a, hi_a, lo_b, hi_b = kb, ka, lo_b, hi_b, lo_a, hi_a
+        quad([at(ka, lo_a), at(kb, lo_b), at(kb, hi_b), at(ka, hi_a)])
+
+    head_top, tail_bottom = z0 + h - 0.0006, z0 + 0.0006
+    head = [head_top - v for v in ragged(0.012, 0.007, 0.0035)]
+    tail = [tail_bottom + v for v in ragged(0.008, 0.005, 0.0025)]
+    for k in range(n - 1):
+        strip(k, k + 1, head[k], head_top, head[k + 1], head_top)
+        strip(k, k + 1, tail_bottom, tail[k], tail_bottom, tail[k + 1])
+    # Hinges: each rounded corner (side to the flat's end), outermost column first; wear tapers inward.
+    on_flat = [k for k, ((_, py), _) in enumerate(section) if abs(py - BOOK_FRONT) < 1e-7]
+    sides = (list(range(0, on_flat[0] + 1)), list(range(n - 1, on_flat[-1] - 1, -1)))
+    clear = [(z0 + b - 0.0075, z0 + b + 0.0075) for b in BANDS]
+    panels = [(clear[i][1], clear[i + 1][0]) for i in range(len(clear) - 1)]
+    for cols in sides:
+        taper = [1.0 - 0.25 * j for j in range(len(cols))]
+        bottom = max(min(head[k] for k in cols) - rng.uniform(0.015, 0.05), clear[-1][1])
+        top = min(max(tail[k] for k in cols) + rng.uniform(0.01, 0.03), clear[0][0])
+        for j in range(len(cols) - 1):
+            ka, kb, fa, fb = cols[j], cols[j + 1], taper[j], taper[j + 1]
+            strip(ka, kb, head[ka] - (head[ka] - bottom) * fa, head[ka], head[kb] - (head[kb] - bottom) * fb, head[kb])
+            strip(ka, kb, tail[ka], tail[ka] + (top - tail[ka]) * fa, tail[kb], tail[kb] + (top - tail[kb]) * fb)
+        for p0, p1 in panels:
+            if rng.random() > 0.55:
+                continue
+            half = rng.uniform(0.2, 0.45) * (p1 - p0) / 2
+            c = rng.uniform(p0 + half, p1 - half)
+            for j in range(len(cols) - 1):
+                ka, kb, fa, fb = cols[j], cols[j + 1], taper[j], taper[j + 1]
+                strip(ka, kb, c - half * fa, c + half * fa, c - half * fb, c + half * fb)
+    # Band crests: along the front of each raised band (3.2 mm proud, flat between its 7 mm rounded ends) one
+    # rubbed streak over 55-100 % of it, 0.3 mm over the band, up to 3.6 mm wide and tapering to its ends.
+    yb = BOOK_FRONT - 0.0032 - 0.0003
+    bx0, bx1 = x - w / 2 + 0.0003 + CLUE_ROUND + 0.003, x + w / 2 - 0.0003 - CLUE_ROUND - 0.003
+    for b in BANDS:
+        cols, span = 8, rng.uniform(0.55, 1.0)
+        start = rng.uniform(0.0, 1.0 - span)
+        us = [bx0 + (bx1 - bx0) * (start + span * c / cols) for c in range(cols + 1)]
+        hs = [0.0003] + [rng.uniform(0.0007, 0.0018) for _ in range(cols - 1)] + [0.0003]
+        zc = z0 + b
+        for c in range(cols):
+            quad([Vector((us[c], yb, zc - hs[c])), Vector((us[c + 1], yb, zc - hs[c + 1])),
+                  Vector((us[c + 1], yb, zc + hs[c + 1])), Vector((us[c], yb, zc + hs[c]))])
+    return kit.from_bmesh(f"{kind}_wear", bm, mat=WORN[kind])
+
 
 def clue_book(kind, x, mat):
     w, d, h = BOOK
     y0, y1, z0 = BOOK_FRONT, BOOK_FRONT + d, SHELVES[1]
     bm = bmesh.new()
     book_block(bm, (x - w / 2, y0, z0), (x + w / 2, y1, z0 + h), 0, CLUE_ROUND)
-    pieces = [kit.from_bmesh(f"{kind}_spine", bm, mat=mat)]
+    section = spine_section(bm, z0, y0, CLUE_ROUND)
+    pieces = [kit.from_bmesh(f"{kind}_spine", bm, mat=mat), spine_wear(kind, x, z0, section)]
     bm = bmesh.new()
     for b in BANDS:
         book_block(bm, (x - w / 2 + 0.0003, y0 - 0.0032, z0 + b - 0.0035), (x + w / 2 - 0.0003, y0 + 0.006,
@@ -319,7 +501,7 @@ class Shelf:
         self.rng, self.mats = rng, mats
         self.bm = bmesh.new()                # the books
         self.bands = bmesh.new()             # raised bands stay unbevelled: they are 6 mm strips
-        self.trim = bmesh.new()              # title labels and rubbed heads/tails: quads 0.3 mm proud of a spine
+        self.trim = bmesh.new()              # title labels: quads 0.3 mm proud of a spine
         self.trim_mats = list(TRIM_MATS)
         self.tops, self.groups = [], []      # page-edge quads; each book's verts (for books_apart)
 
@@ -382,10 +564,6 @@ class Shelf:
             if lh > 0.012:
                 zc = (upper + lower) / 2
                 self.spine_quad(fx0, fx1, fy, zc - lh / 2, zc + lh / 2, LABEL[mat], rot, pivot)
-        if self.rng.random() < 0.25:
-            # Wear: the head and tail of the spine rubbed paler.
-            self.spine_quad(fx0, fx1, fy, z + h - 0.0045, z + h - 0.001, RUBBED[mat], rot, pivot)
-            self.spine_quad(fx0, fx1, fy, z + 0.001, z + 0.0045, RUBBED[mat], rot, pivot)
 
     def height(self, z, hmax):
         h = hmax * (self.rng.uniform(1.0, 1.1) if self.rng.random() < 0.1 else self.rng.uniform(0.58, 1.0))
@@ -449,7 +627,7 @@ class Shelf:
 
 
 def filler_books():
-    """The filler books, their bands, labels and wear, and their page edges: four objects. Rows stand in the face
+    """The filler books, their bands and labels, and their page edges: four objects. Rows stand in the face
     frame's openings (books never pass behind a stile)."""
     rng = random.Random(1871)
     mats = list(FILLERS)
@@ -488,6 +666,7 @@ def filler_books():
 def build():
     kit.root(ID)
     case, fixed = carcass()
+    face_frame_check(case)
     fillers = filler_books()
 
     clue = {}
@@ -530,8 +709,13 @@ def render():
     base = Vector((0.47, FRONT, 0.32))
     corner = Vector((HALF, FRONT, TOP_Z + 0.05))
     shots = ("front", "three_quarter", "close",
-             ("game_zoom", Vector((0.0, -2.3, 1.15)), Vector((0.0, 0.0, 1.15 - 2.3 * math.tan(math.radians(11)))),
+             # RoomBuilder's zoom_shelf: east frame (0, 1.15, -2.3), pitched down 6 degrees, 46 degree fov.
+             ("zoom_shelf", Vector((0.0, -2.3, 1.15)), Vector((0.0, 0.0, 1.15 - 2.3 * math.tan(math.radians(6)))),
               26.5),
+             # The worn clue books close (tree; wave; sun and moon are in "books"), and the face frame's top centre.
+             ("clue_wear", Vector((-0.45, -1.2, 1.25)), Vector((-0.5867, BOOK_FRONT, SHELVES[1] + 0.17)), 50),
+             ("clue_wear_wave", Vector((0.6, -1.2, 1.25)), Vector((0.7264, BOOK_FRONT, SHELVES[1] + 0.17)), 50),
+             ("frame_top", Vector((0.12, -0.95, 1.85)), Vector((0.0, FRONT, TOP_Z - 0.03)), 50),
              ("books", books + Vector((0.15, -0.75, 0.12)), books, 50),
              ("base", base + Vector((-0.25, -0.9, 0.35)), base, 50),
              ("cornice", corner + Vector((0.45, -0.7, -0.35)), corner, 50),

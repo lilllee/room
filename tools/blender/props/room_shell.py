@@ -8,13 +8,14 @@ Blender frame (kit docstring): metres, Z up, the room's centre on the floor at t
 Unity (x, z, y). RoomBuilder places every prop on a wall frame 2.95 m from the centre (props.json room_shell
 anchors), and a prop's origin is on the floor at its wall. So the wall plane is at 2.95: wallpaper and the
 wainscot's stiles and rails lie on it, panels sit back in it, and only the skirting and the dado rail stand
-proud. Openings and scribes are read from the props' own scripts (door.py, window.py, workbench.py, bookshelf.py):
-the doorway is door.py's jamb outline; the window recess is window.py's lining box (x +-LINING_OUT, from the stool
-top OPEN_Z[0] to HEAD_TOP), 2 cm deep so the linings' back centimetre sits in it, the stool's back centimetre
-housed in the plaster below. The skirting and the dado rail stop at the bookcase's carcass sides (its plinth is
-notched round the skirting); behind the workbench the skirting runs on (the back legs stand 22.5 mm off the wall)
-and only the deeper dado rail stops at the legs; at the door and the safe they stop 1 mm short of what the built
-prop has within their reach (its props.json box until it is built). The
+proud. Openings and scribes are read from the props' own scripts (door.py, window.py, workbench.py, bookshelf.py,
+safe.py), never from built files, so the shell comes out the same whatever has been built before it: the doorway
+is door.py's jamb outline; the window recess is window.py's lining box (x +-LINING_OUT, from the stool top
+OPEN_Z[0] to HEAD_TOP), 2 cm deep so the linings' back centimetre sits in it, the stool's back centimetre housed in
+the plaster below. The skirting and the dado rail stop at the bookcase's carcass sides (its plinth is notched
+round the skirting), at the door's plinth blocks and architrave (+-ARCH_OUT) and at the safe's plinth and body;
+behind the workbench the skirting runs on (the back legs stand 22.5 mm off the wall) and only the deeper dado rail
+stops at the legs. Other wall props stop them at their props.json box (none reaches the skirting or the dado). The
 wainscot runs start at the door's architrave, and both sides of the door share one bay width. check() places
 every built prop (tools/blender/out/<id>/<id>.blend) at its anchor and fails on any crossing of shell and prop
 surfaces, except a wall prop housed in the plaster behind its wall plane; props not built yet are tested as their
@@ -76,13 +77,18 @@ def ref(pid):
 
 
 def scribes():
-    """Prop-local blocks (x0, x1, z0, z1, gap) that stand `gap` off the wall: a moulding deeper than the gap stops
-    at the block. Props not listed stop the mouldings at their props.json box."""
-    bs, wb = ref("bookshelf"), ref("workbench")
+    """Prop-local blocks (x0, x1, z0, z1, gap) that stand `gap` off the wall, from the props' scripts: a moulding
+    deeper than the gap stops at the block. Props not listed stop the mouldings at their props.json box."""
+    bs, wb, door, safe = ref("bookshelf"), ref("workbench"), ref("door"), ref("safe")
     back_leg_gap = -(wb.LEG_Y[0] + wb.LEG / 2)          # 0.0225: the back legs' back faces off the wall
     legs = [(x - wb.LEG / 2, x + wb.LEG / 2, 0.0, wb.APRON_Z[1], back_leg_gap) for x in (-wb.LEG_X, wb.LEG_X)]
     return {"bookshelf": [(-bs.HALF, bs.HALF, 0.0, bs.TOP_Z + bs.CORNICE_H, 0.0)],
-            "workbench": legs + [(-wb.BOARD[0], wb.BOARD[0], wb.APRON_Z[1], wb.BOARD[1], 0.0)]}
+            "workbench": legs + [(-wb.BOARD[0], wb.BOARD[0], wb.APRON_Z[1], wb.BOARD[1], 0.0)],
+            # Plinth blocks to the architrave's outer edge, the architrave up the sides and over the head.
+            "door": [(-door.ARCH_OUT, door.ARCH_OUT, 0.0, door.ARCH_HEAD + door.ARCH_HALF, 0.0)],
+            # The iron plinth (back flush with the wall) and the body above it.
+            "safe": [(-safe.PLINTH[0] / 2, safe.PLINTH[0] / 2, 0.0, safe.PLINTH[2], 0.0),
+                     (-safe.HALF_W, safe.HALF_W, safe.BODY_Z[0], safe.BODY_Z[1], 0.0)]}
 
 
 # ---------- frames ----------
@@ -104,12 +110,15 @@ def anchors():
     return kit.spec(ID)["anchors"]
 
 
-def prop_box(pid, at):
-    """World AABB of `pid`'s props.json box placed at `at`, turned with its frame (and RoomBuilder euler); for wall
-    props the part behind the wall plane is dropped (the wall is flush behind them)."""
+def prop_box(pid, at, lo=None, hi=None):
+    """World AABB of `pid`'s props.json box (or the prop-frame box lo..hi) placed at `at`, turned with its frame
+    (and RoomBuilder euler); for wall props the part behind the wall plane is dropped (the wall is flush behind
+    them)."""
     s = kit.spec(pid)
     k = wall_of(at)
-    lo, hi = s["center"] - s["size"] / 2, s["center"] + s["size"] / 2
+    if lo is None:
+        lo, hi = s["center"] - s["size"] / 2, s["center"] + s["size"] / 2
+    lo, hi = Vector(lo), Vector(hi)
     local_at = frame(k).inverted() @ at
     if abs(local_at.y) < 1e-4:          # a wall prop: clip at the wall plane
         hi.y = min(hi.y, 0.0)
@@ -120,8 +129,8 @@ def prop_box(pid, at):
 
 def wall_cuts(z0, z1, depth):
     """Per wall, local x ranges where a moulding over heights z0..z1 standing `depth` off the wall meets a wall
-    prop: a scribe block it reaches; else, for a built prop, the x extent of what it has within that reach (+1 mm);
-    else the prop's props.json box."""
+    prop: a scribe block it reaches, else the prop's props.json box. Script constants and props.json only (both
+    in git), so the cuts do not depend on what has been built."""
     cuts = {k: [] for k in range(4)}
     blocks = scribes()
     for pid, at in anchors().items():
@@ -129,22 +138,10 @@ def wall_cuts(z0, z1, depth):
         local_at = frame(k).inverted() @ at
         if abs(local_at.y) > 1e-4:
             continue
-        mesh = built_mesh(pid) if pid not in blocks else None
         # Prop-local heights are measured from the anchor: a window or a sconce hangs at at.z, not on the floor.
         lz0, lz1 = z0 - at.z, z1 - at.z
         if pid in blocks:
             ranges = [(a, b) for a, b, za, zb, gap in blocks[pid] if za < lz1 and zb > lz0 and gap < depth]
-        elif mesh is not None:
-            # Built: stop at what the prop has within the moulding's reach (its props.json box may be narrower).
-            # Faces, not vertices: a long face (an architrave's back) has no vertex inside a short height band.
-            verts, _, polys = mesh
-            near = []
-            for poly in polys:
-                ps = [verts[i] for i in poly]
-                if max(q.y for q in ps) > -depth - 0.001 and min(q.z for q in ps) < lz1 + 0.001 and \
-                        max(q.z for q in ps) > lz0 - 0.001:
-                    near += [q.x for q in ps]
-            ranges = [(min(near) - 0.001, max(near) + 0.001)] if near else []
         else:
             s = kit.spec(pid)
             lo, hi = s["center"] - s["size"] / 2, s["center"] + s["size"] / 2
@@ -298,7 +295,7 @@ def runs(z0, z1, depth):
                      for a, b in cuts)
     if not blocked:
         return None
-    free, s = [], blocked[-1][1] - 4 * L
+    free, s = [], max(b for _, b in blocked) - 4 * L          # the run that wraps round starts after the last block
     for a, b in blocked:
         if a > s:
             free.append((s, a))
@@ -408,32 +405,41 @@ def check():
     """kit.check, plus: no shell surface crosses a prop at its anchor. Each built prop is placed (built_prop) and
     its surfaces are tested against the shell's; a crossing is allowed only where a wall prop is housed in the
     wall itself (the shell face lies at or behind that prop's wall plane, e.g. the window stool's back
-    centimetre). Props not built yet: no shell surface inside their props.json box (wall props clipped at their
-    wall plane, the box shrunk by 1 mm)."""
+    centimetre). Props not built yet: no shell surface inside their scribe blocks (bookshelf, workbench, door,
+    safe: the blocks the mouldings stop at, as deep as the props.json box) or else their props.json box (wall props
+    clipped at their wall plane, boxes shrunk by 1 mm). The build itself reads no built file."""
     problems = kit.check(ID)
     root = bpy.data.objects[ID]
     meshes = [o for o in root.children_recursive if o.type == "MESH" and not o.name.startswith(kit.COL_PREFIX)]
     shell = [(o, world, polys, BVHTree.FromPolygons([Vector(v) for v in world], polys))
              for o, world, _, polys in kit._evaluated(meshes, with_polys=True)]
-    tested = []
+    tested, blocks = [], scribes()
     for pid, at in anchors().items():
         k = wall_of(at)
         to_wall = frame(k).inverted()
         wall_prop = abs((to_wall @ at).y) < 1e-4
         prop = built_prop(pid, at)
         if prop is None:
-            lo, hi = prop_box(pid, at)
-            lo, hi = lo + Vector((0.001,) * 3), hi - Vector((0.001,) * 3)
-            bm = bmesh.new()
-            bmesh.ops.create_cube(bm, size=1.0)
-            bmesh.ops.scale(bm, vec=hi - lo, verts=bm.verts)
-            bmesh.ops.translate(bm, vec=(lo + hi) / 2, verts=bm.verts)
-            box = BVHTree.FromBMesh(bm)
-            bm.free()
-            for o, world, _, tree in shell:
-                inside = np.all((world > np.array(lo)) & (world < np.array(hi)), axis=1)
-                if inside.any() or tree.overlap(box):
-                    problems.append(f"{o.name} enters {pid}'s props.json box {kit._fmt(lo)}..{kit._fmt(hi)} (Blender)")
+            # Not built: the scribe blocks the mouldings were cut to (from the prop's script; their room side is
+            # the props.json box's), else the props.json box.
+            if pid in blocks:
+                front = (kit.spec(pid)["center"] - kit.spec(pid)["size"] / 2).y
+                boxes = [(f"{pid}'s scribe block", prop_box(pid, at, (x0, front, z0), (x1, -gap, z1)))
+                         for x0, x1, z0, z1, gap in blocks[pid]]
+            else:
+                boxes = [(f"{pid}'s props.json box", prop_box(pid, at))]
+            for what, (lo, hi) in boxes:
+                lo, hi = lo + Vector((0.001,) * 3), hi - Vector((0.001,) * 3)
+                bm = bmesh.new()
+                bmesh.ops.create_cube(bm, size=1.0)
+                bmesh.ops.scale(bm, vec=hi - lo, verts=bm.verts)
+                bmesh.ops.translate(bm, vec=(lo + hi) / 2, verts=bm.verts)
+                box = BVHTree.FromBMesh(bm)
+                bm.free()
+                for o, world, _, tree in shell:
+                    inside = np.all((world > np.array(lo)) & (world < np.array(hi)), axis=1)
+                    if inside.any() or tree.overlap(box):
+                        problems.append(f"{o.name} enters {what} {kit._fmt(lo)}..{kit._fmt(hi)} (Blender)")
             continue
         tested.append(pid)
         prop_tree = BVHTree.FromPolygons(*prop)
