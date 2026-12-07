@@ -165,14 +165,38 @@ class AgingAtlasTests(unittest.TestCase):
             used[y0:y1, x0:x1] = True
         self.assertEqual(self.alpha[~used].max(), 0.0)
 
+    def region(self, name):
+        x0, y0, x1, y1, _, _ = kit.AGING[name]
+        return self.alpha[y0:y1, x0:x1]
+
+    def band(self, name, lo, hi, axis):
+        """Mean coverage of the slice lo..hi (fractions) of a region, across rows (axis 0, up) or columns (axis 1)."""
+        r = self.region(name)
+        n = r.shape[axis]
+        return r.take(range(int(lo * n), int(hi * n)), axis=axis).mean()
+
     def test_aging_is_restrained(self):
         """Lived-in, not ruined: no room decal covers its surface by more than 65 % (the coat's oil soaks in deeper,
-        up to 80 %), and most of each wall band is light."""
-        for name, (x0, y0, x1, y1, _, _) in kit.AGING.items():
-            self.assertLessEqual(self.alpha[y0:y1, x0:x1].max(), 0.8 if name.startswith("oil") else 0.65, name)
-        for band in ("top", "low"):
-            x0, y0, x1, y1, _, _ = kit.AGING[band]
-            self.assertLess(np.median(self.alpha[y0:y1, x0:x1]), 0.2, band)
+        up to 80 %), and each wall band fades out, so the wall between the cornice and the dado rail stays clean."""
+        for name in kit.AGING:
+            self.assertLessEqual(self.region(name).max(), 0.8 if name.startswith("oil") else 0.65, name)
+        self.assertLess(self.band("top", 0.0, 0.25, 0), 0.15, "the browning's lowest quarter")
+        self.assertLess(self.band("low", 0.5, 1.0, 0), 0.12, "the rub band's upper half")
+
+    def test_aging_reads_from_the_wall_views(self):
+        """Strong enough to change the read of the room at game distance (at the first pass the walls still read clean
+        and new): the browning under the cornice, the rub band over the dado rail, the dirt in the corners, the dust
+        along the skirting and the worn floor paths each cover their surface well where they gather."""
+        self.assertGreater(self.region("top").mean(), 0.27, "under the cornice")
+        self.assertGreater(self.band("top", 0.75, 1.0, 0), 0.5, "the top quarter, at the cornice")
+        self.assertGreater(self.band("low", 0.0, 0.25, 0), 0.22, "just above the dado rail")
+        for k in range(4):
+            self.assertGreater(self.band(f"corner{k}", 0.0, 1 / 3, 1), 0.22, f"corner{k}'s first 10 cm")
+        wear = self.region("wear")
+        h, w = wear.shape
+        self.assertGreater(wear[h // 4:3 * h // 4, w // 4:3 * w // 4].mean(), 0.3, "a worn patch's middle")
+        self.assertGreater(self.region("floor_edge").mean(), 0.13, "dust along the skirting")
+        self.assertGreater(self.region("skirting").mean(), 0.03, "scuffs on the skirting")
 
     def test_regions_fit_the_atlas_without_overlap(self):
         boxes = list(kit.AGING.values())

@@ -1043,15 +1043,15 @@ def over(rgb, alpha, colour, cover):
 
 
 def _top(S):
-    """Under the cornice: lamp smoke and dust settle on the upper wall, a yellow-brown browning thickest at the
-    cornice, its lower limit wandering; mottled where the air ran."""
+    """Under the cornice: lamp smoke and dust settle on the upper wall, a smoky yellow-brown browning, full under the
+    cornice and fading down the upper wall to a wandering lower limit; mottled where the air ran."""
     t = S.y / S.h_m
-    limit = 0.04 + 0.25 * (0.5 + 0.5 * np.tanh(S.noise(3.0, 0.4, slope=1.0)))
-    fade = np.clip((t - limit) / np.maximum(1 - limit, 0.05), 0, 1) ** 1.25
-    mottle = 0.75 + 0.25 * np.tanh(S.noise(0.6, 0.04, slope=0.9))
-    cover = 0.6 * fade * mottle
+    limit = 0.03 + 0.2 * (0.5 + 0.5 * np.tanh(S.noise(3.0, 0.4, slope=1.0)))
+    fade = np.clip((t - limit) / np.maximum(0.75 * (1 - limit), 0.05), 0, 1) ** 0.85
+    mottle = 0.82 + 0.18 * np.tanh(S.noise(0.6, 0.04, slope=0.9))
+    cover = 0.64 * fade * mottle
     tone = 0.5 + 0.5 * np.tanh(S.noise(4.0, 0.5, slope=1.0))
-    colour = to_lin((0.24, 0.18, 0.10)) + (to_lin((0.36, 0.26, 0.12)) - to_lin((0.24, 0.18, 0.10))) * tone[..., None]
+    colour = to_lin((0.17, 0.13, 0.08)) + (to_lin((0.27, 0.20, 0.10)) - to_lin((0.17, 0.13, 0.08))) * tone[..., None]
     return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), colour, cover)
 
 
@@ -1059,22 +1059,22 @@ def _low(S):
     """Above the dado rail: the line where hands, chair backs and shoulders have rubbed for years, darkest just
     above the rail, with wider smudges here and there."""
     rng = S.rng
-    band = 0.3 * np.exp(-S.y / (0.07 * (1 + 0.35 * np.tanh(S.noise(2.0, 0.3)))))
+    band = 0.48 * np.exp(-S.y / (0.09 * (1 + 0.35 * np.tanh(S.noise(2.0, 0.3)))))
     smudge = np.zeros((S.h, S.w))
     for _ in range(int(S.w_m * 1.2)):
         cx, cy = rng.uniform(0, S.w_m), rng.uniform(0.02, 0.16)
         rx, ry = rng.uniform(0.08, 0.3), rng.uniform(0.03, 0.12)
-        smudge = np.maximum(smudge, rng.uniform(0.06, 0.14) * np.exp(-((S.x - cx) / rx) ** 2 - ((S.y - cy) / ry) ** 2))
-    cover = (band + smudge) * (0.75 + 0.25 * np.tanh(S.noise(0.4, 0.03, slope=0.8)))
+        smudge = np.maximum(smudge, rng.uniform(0.10, 0.22) * np.exp(-((S.x - cx) / rx) ** 2 - ((S.y - cy) / ry) ** 2))
+    cover = np.minimum(band + smudge, 0.64) * (0.75 + 0.25 * np.tanh(S.noise(0.4, 0.03, slope=0.8)))
     return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.17, 0.13, 0.09), cover)
 
 
 def _corner(S):
     """A room corner (x = 0 at the corner): dust and smoke gather where two walls meet, a few centimetres wide,
     heaviest under the cornice and just above the dado rail."""
-    width = 0.06 + 0.05 * (0.5 + 0.5 * np.tanh(S.noise(1.0, 0.15, slope=1.0, stretch=4, angle=math.pi / 2)))
-    weight = 0.55 + 0.45 * smoothstep(S.h_m - 0.45, S.h_m, S.y) + 0.25 * (1 - smoothstep(0, 0.25, S.y))
-    cover = 0.5 * np.exp(-S.x / width) * weight * (0.75 + 0.25 * np.tanh(S.noise(0.3, 0.02, slope=0.8)))
+    width = 0.09 + 0.06 * (0.5 + 0.5 * np.tanh(S.noise(1.0, 0.15, slope=1.0, stretch=4, angle=math.pi / 2)))
+    weight = 0.72 + 0.28 * smoothstep(S.h_m - 0.45, S.h_m, S.y) + 0.2 * (1 - smoothstep(0, 0.25, S.y))
+    cover = 0.64 * np.exp(-S.x / width) * weight * (0.75 + 0.25 * np.tanh(S.noise(0.3, 0.02, slope=0.8)))
     cover *= 1 - smoothstep(0.75 * S.w_m, S.w_m, S.x)
     return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.17, 0.145, 0.115), cover)
 
@@ -1106,9 +1106,9 @@ def _skirting(S):
     rng = S.rng
     sx, sy = S.mm_px(1.0)
     rgb, alpha = over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.11, 0.09, 0.07),
-                      0.10 * np.exp(-S.y / 0.03) * (0.7 + 0.3 * np.tanh(S.noise(0.5, 0.03))))
-    for colour, count, length, thick, opacity in (((0.05, 0.045, 0.04), 70, (20, 90), (1.5, 5), (0.15, 0.45)),
-                                                  ((0.40, 0.30, 0.20), 30, (8, 45), (0.6, 1.4), (0.3, 0.5))):
+                      0.2 * np.exp(-S.y / 0.04) * (0.7 + 0.3 * np.tanh(S.noise(0.5, 0.03))))
+    for colour, count, length, thick, opacity in (((0.05, 0.045, 0.04), 70, (20, 90), (1.5, 5), (0.25, 0.55)),
+                                                  ((0.40, 0.30, 0.20), 30, (8, 45), (0.6, 1.4), (0.35, 0.55))):
         layer = np.zeros((S.h, S.w))
         for _ in range(int(count * S.w_m / 6)):
             L, th = rng.uniform(*length), rng.uniform(*thick)
@@ -1119,21 +1119,21 @@ def _skirting(S):
             radii = [th / 2 * sy * f for f in (0.3, 0.9, 1.0, 0.8, 0.2)]
             stroke(layer, pts, radii, value=rng.uniform(*opacity))
         rgb, alpha = over(rgb, alpha, colour, layer)
-    return rgb, alpha
+    return rgb, np.minimum(alpha, 0.62)       # where scuffs cross, they stay a scuff, not a patch of paint
 
 
 def _floor_edge(S):
     """The floor along the skirting (y = 0 at the skirting): grey dust packed against it, a few centimetres wide,
     gathering in fluff here and there."""
     rng = S.rng
-    reach = 0.032 * (1 + 0.5 * np.tanh(S.noise(1.0, 0.1)))
-    cover = 0.45 * np.exp(-S.y / reach)
+    reach = 0.045 * (1 + 0.5 * np.tanh(S.noise(1.0, 0.1)))
+    cover = 0.55 * np.exp(-S.y / reach)
     fluff = np.zeros((S.h, S.w))
     for _ in range(int(S.w_m * 3)):
         cx, cy = rng.uniform(0, S.w_m), rng.uniform(0.0, 0.025)
         r = rng.uniform(0.006, 0.02)
         fluff = np.maximum(fluff, rng.uniform(0.15, 0.35) * np.exp(-((S.x - cx) ** 2 + (S.y - cy) ** 2) / r ** 2))
-    cover = np.minimum(cover + fluff, 0.5) * (0.8 + 0.2 * np.tanh(S.noise(0.2, 0.01, slope=0.8)))
+    cover = np.minimum(cover + fluff, 0.62) * (0.8 + 0.2 * np.tanh(S.noise(0.2, 0.01, slope=0.8)))
     return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.27, 0.25, 0.22), cover)
 
 
@@ -1142,9 +1142,9 @@ def _wear(S):
     paler, greyer and duller, in streaks along the boards (x); the patch fades out over its last third."""
     d = np.hypot((S.x - S.w_m / 2) / (S.w_m / 2), (S.y - S.h_m / 2) / (S.h_m / 2))
     d = d * (1 + 0.12 * S.noise(0.8, 0.1, slope=1.0))
-    streaks = 0.65 + 0.35 * np.tanh(S.noise(1.0, 0.01, slope=0.5, stretch=10))
-    cover = 0.36 * smoothstep(1.0, 0.35, d) * streaks
-    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.33, 0.265, 0.19), cover)
+    streaks = 0.7 + 0.3 * np.tanh(S.noise(1.0, 0.01, slope=0.5, stretch=10))
+    cover = 0.6 * smoothstep(1.0, 0.3, d) * streaks
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.36, 0.295, 0.22), cover)
 
 
 def _oil(S):
