@@ -8,6 +8,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Workshop.EditorTools;
+using Workshop.Puzzles;
 
 namespace Workshop.Tests
 {
@@ -20,6 +21,7 @@ namespace Workshop.Tests
     {
         const string ArtRoot = RoomBuilder.DefaultArtRoot;
         const string MusicBox = ArtRoot + "/Props/music_box.prefab";
+        const string Safe = ArtRoot + "/Props/safe.prefab";
         const string Door = ArtRoot + "/Props/door.prefab";
         // tools/blender/kit check's limits: outer size within 10 %; on an axis the placeholder made thinner than
         // 3 cm the model may be any thinner and at most max(10 %, 2 mm) thicker.
@@ -215,6 +217,61 @@ namespace Workshop.Tests
                 Assert.Greater(x, left, $"Lamp{i} sits right of Lamp{i - 1}");
                 left = x;
             }
+        }
+
+        /// <summary>
+        /// The safe's code reads from the room (spec §2 clue criterion): after CodeDial.Show(k), as the game turns a
+        /// drum, the face looking into the room (-Z, toward the zoom_safe camera) is the k-th symbol of ★ ● ▲ ■, upright
+        /// and not mirrored. A sign slip in the model or in the dial's turn would show ■ where ● belongs and make the
+        /// safe look unsolvable, while the puzzle's logic still passes.
+        /// </summary>
+        [Test]
+        public void Safe_ShowK_TurnsTheKthSymbolUprightToTheRoom()
+        {
+            var safe = Object.Instantiate(Load(Safe));
+            try
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    var part = Find(safe, "Dial" + i);
+                    Assert.IsNotNull(part, $"no Dial{i}");
+                    var dial = part.gameObject.AddComponent<CodeDial>();
+                    var faces = part.GetComponentsInChildren<Renderer>(true)
+                        .Where(r => r.sharedMaterials.Any(m => m != null && m.name.StartsWith("symbol_engraved_"))).ToArray();
+                    Assert.AreEqual(SymbolKinds.Length, faces.Length, $"Dial{i} has one engraved symbol per face");
+                    for (int k = 0; k < SymbolKinds.Length; k++)
+                    {
+                        dial.Show(k);
+                        var toRoom = faces.Where(r => Vector3.Dot(DecalAxes(r, safe.transform).normal, Vector3.back) > 0.99f).ToArray();
+                        Assert.AreEqual(1, toRoom.Length, $"Dial{i}.Show({k}): one face looks into the room");
+                        var (_, up, right) = DecalAxes(toRoom[0], safe.transform);
+                        Assert.AreEqual("symbol_engraved_" + SymbolKinds[k], toRoom[0].sharedMaterial.name,
+                            $"Dial{i}.Show({k}) shows {Symbols.All[k]}");
+                        Assert.Greater(Vector3.Dot(up, Vector3.up), 0.99f, $"Dial{i}.Show({k}): the symbol stands upright (its up {up})");
+                        Assert.Greater(Vector3.Dot(right, Vector3.right), 0.99f, $"Dial{i}.Show({k}): the symbol is not mirrored (its right {right})");
+                    }
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(safe);
+            }
+        }
+
+        /// <summary>A flat decal quad's facing, its texture's up (+V) and right (+U), as directions in <paramref name="frame"/>.</summary>
+        static (Vector3 normal, Vector3 up, Vector3 right) DecalAxes(Renderer decal, Transform frame)
+        {
+            var mesh = decal.GetComponent<MeshFilter>().sharedMesh;
+            var vertices = mesh.vertices;
+            var uv = mesh.uv;
+            Vector3 Mean(int axis, bool high)
+            {
+                var picked = Enumerable.Range(0, vertices.Length).Where(i => uv[i][axis] > 0.5f == high)
+                    .Select(i => frame.InverseTransformPoint(decal.transform.TransformPoint(vertices[i]))).ToArray();
+                return picked.Aggregate(Vector3.zero, (sum, v) => sum + v) / picked.Length;
+            }
+            var normal = frame.InverseTransformDirection(decal.transform.TransformDirection(mesh.normals[0]));
+            return (normal.normalized, (Mean(1, true) - Mean(1, false)).normalized, (Mean(0, true) - Mean(0, false)).normalized);
         }
 
         /// <summary>

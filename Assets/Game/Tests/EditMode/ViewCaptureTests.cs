@@ -46,6 +46,21 @@ namespace Workshop.Tests
         }
 
         [Test]
+        public void Capture_AddsTheCodeShot_TheSafeWithItsDialsTurnedToTheCode()
+        {
+            RoomBuilder.Build(new RoomBuilder.Options(ArtRoot, ScenePath));
+
+            ViewCapture.Capture(ScenePath, OutDir, 320, 180);
+
+            string safe = Path.Combine(OutDir, "zoom_safe.png");
+            string code = Path.Combine(OutDir, ViewCapture.CodeShot + ".png");
+            Assert.AreEqual("zoom_safe_code", ViewCapture.CodeShot);
+            FileAssert.Exists(code, "every capture run includes the safe with its dials at the code");
+            CollectionAssert.AreNotEqual(File.ReadAllBytes(safe), File.ReadAllBytes(code),
+                "the code shot shows the dials turned to the code (▲ ● ■ ★), unlike the plain safe view (all ★)");
+        }
+
+        [Test]
         public void Capture_AddsTheOpenShots_EachContainerCloseUpWithItsPuzzleSolved_AndTheDoorOpen()
         {
             CollectionAssert.AreEquivalent(

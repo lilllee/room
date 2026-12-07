@@ -10,13 +10,17 @@ using Workshop.View;
 namespace Workshop.EditorTools
 {
     /// <summary>Renders every view of the room scene to PNG, for reviewing the generated art without opening the editor,
-    /// then the <see cref="OpenShots"/>, then the tune shot: <see cref="TuneShot"/>.png, the desk close-up as the music
-    /// box plays, with the crank inserted and the tune's first symbol lit by MusicBoxDisplay itself. Every run writes
-    /// them; nothing is saved to the scene.</summary>
+    /// then the <see cref="OpenShots"/>, then the code shot: <see cref="CodeShot"/>.png, the safe close-up with its
+    /// dials turned to the code (Symbols.SafeCode) by CodeDial itself, so the symbols the drums show can be checked;
+    /// then the tune shot: <see cref="TuneShot"/>.png, the desk close-up as the music box plays, with the crank inserted
+    /// and the tune's first symbol lit by MusicBoxDisplay itself. Every run writes them; nothing is saved to the
+    /// scene.</summary>
     public static class ViewCapture
     {
         public const string TuneShot = "zoom_desk_tune";
         const string TuneView = "zoom_desk";
+        public const string CodeShot = "zoom_safe_code";
+        const string CodeView = "zoom_safe";
 
         /// <summary>Each container's close-up again with its puzzle's flag set, and the north wall with the door swung
         /// open as the ending shows it: the part at its FlagMotion open pose and the items its FlagVisibility reveals
@@ -91,6 +95,18 @@ namespace Workshop.EditorTools
                     m.target.SetLocalPositionAndRotation(position, rotation);
                 foreach (var (item, wasActive) in shown)
                     item.SetActive(wasActive);
+            }
+
+            var safe = viewPoints.FirstOrDefault(v => v.id == CodeView);
+            var codeLock = UnityEngine.Object.FindFirstObjectByType<CodeLockPuzzle>();
+            if (safe != null && codeLock != null)
+            {
+                var rest = codeLock.dials.Select(d => d.transform.localRotation).ToArray();
+                for (int i = 0; i < codeLock.dials.Length; i++)
+                    codeLock.dials[i].Show(Symbols.SafeCode[i]);
+                Shot(safe, CodeShot);
+                for (int i = 0; i < codeLock.dials.Length; i++)
+                    codeLock.dials[i].transform.localRotation = rest[i];
             }
 
             var desk = viewPoints.FirstOrDefault(v => v.id == TuneView);
