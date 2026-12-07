@@ -1023,8 +1023,11 @@ def _export_matrices(r, objs):
 def export(prop_id, out_dir=None):
     """Write the root and everything under it to <out_dir>/<prop_id>.fbx (default Assets/Game/Art/Models) with
     the binding FBX settings (EXPORT_AXES, bake_space_transform, FBX_SCALE_ALL); props export only through here.
-    Ngons are triangulated first (tangent space). Unity imports the result in the prop frame with every part at its
-    pivot (see _export_matrices); the scene is left as it was."""
+    The FBX carries no texture links: the exporter writes each texture's path joined onto the output folder
+    whatever path_mode says, which embeds the home directory; Unity ignores the links (ModelImport assigns the
+    kit .mat by slot name), so the image nodes are emptied for the export. Ngons are triangulated first (tangent
+    space). Unity imports the result in the prop frame with every part at its pivot (see _export_matrices); the
+    scene is left as it was."""
     out_dir = out_dir or MODELS_DIR
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, prop_id + ".fbx")
@@ -1035,7 +1038,11 @@ def export(prop_id, out_dir=None):
             _apply_modifiers(o)
             _triangulate_ngons(o)
     saved = {o: o.matrix_basis.copy() for o in objs}
+    images = [(n, n.image) for o in objs if o.type == "MESH" for m in o.data.materials if m and m.node_tree
+              for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image]
     try:
+        for n, _ in images:
+            n.image = None
         _export_matrices(r, objs)
         with bpy.context.temp_override(selected_objects=objs, active_object=r), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -1044,6 +1051,8 @@ def export(prop_id, out_dir=None):
                                      use_mesh_modifiers=True, mesh_smooth_type="FACE", use_tspace=True,
                                      add_leaf_bones=False, bake_anim=False, **EXPORT_AXES)
     finally:
+        for n, img in images:
+            n.image = img
         for o, m in saved.items():
             o.matrix_basis = m
         bpy.context.view_layer.update()

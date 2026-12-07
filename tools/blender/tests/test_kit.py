@@ -7,6 +7,7 @@ box on the floor in front of the wall with a hinged `Lid` part. In Blender that 
 import copy
 import math
 import os
+import re
 import tempfile
 import unittest
 
@@ -531,6 +532,24 @@ class HelperTests(unittest.TestCase):
             path = kit.export("t_good", out_dir=out)
             self.assertEqual(path, os.path.join(out, "t_good.fbx"))
             self.assertGreater(os.path.getsize(path), 1000)
+
+    def test_export_embeds_no_absolute_path(self):
+        # The FBX exporter writes every texture as <output folder>/<file>, whatever its path mode, so exporting
+        # into the repo embeds the home directory. Unity swaps every material for the kit .mat by slot name, so
+        # the links are dead weight. The folder is under the repo on purpose: a temp folder would hide the bug.
+        build_good()
+        mat = bpy.data.objects["body"].data.materials[0]
+        tex_nodes = [n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"]
+        self.assertTrue(tex_nodes, "the prop must use a textured kit material or this test proves nothing")
+        with tempfile.TemporaryDirectory(dir=os.path.join(kit.REPO, "tools", "blender", "out")) as out:
+            path = kit.export("t_good", out_dir=out)
+            with open(path, "rb") as f:
+                data = f.read()
+        for needle in (os.path.expanduser("~"), kit.REPO, "/Users/", "/home/"):
+            self.assertFalse(needle.encode() in data, "FBX embeds " + needle)
+        self.assertIsNone(re.search(rb"(?<![A-Za-z0-9])[A-Za-z]:[\\/][A-Za-z0-9_ .-]{2,}[\\/][A-Za-z0-9_ .-]+", data), "a drive-letter path")
+        self.assertTrue(all(n.image for n in tex_nodes), "export must put the images back")
+        self.assertIn(b"walnut", data, "material slots keep their names")
 
     def test_export_leaves_the_scene_as_it_was(self):
         build_good()
