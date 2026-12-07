@@ -214,5 +214,51 @@ namespace Workshop.Tests
                 left = x;
             }
         }
+
+        static Material[] MaterialsOf(string prefabPath) =>
+            Load(prefabPath).GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials).Distinct().ToArray();
+
+        static void AssertBakedMap(Material mat, string name, string owner)
+        {
+            Assert.IsNotNull(mat, $"{owner} has no {name} material");
+            Assert.AreEqual($"Assets/Game/Art/Textures/kit/{name}_albedo.png", AssetDatabase.GetAssetPath(mat.GetTexture("_BaseMap")),
+                $"{owner}'s {name} shows its baked map (tools/blender/kit/bake.py)");
+        }
+
+        /// <summary>The four notes read as handwritten sheets (faint ink lines), not blank paper: the sheet's top carries
+        /// the note material, paper with ink baked onto it.</summary>
+        [Test]
+        public void Notes_ShowInkOnTheirSheet()
+        {
+            for (int i = 1; i <= 4; i++)
+                AssertBakedMap(MaterialsOf($"{ArtRoot}/Props/note{i}.prefab").FirstOrDefault(m => m.name == "note"), "note", "note" + i);
+        }
+
+        /// <summary>obj.gear_jar: the lid reads '수리 대기'. A paper label on the lid shows it.</summary>
+        [Test]
+        public void GearJar_LidCarriesItsLabel()
+        {
+            AssertBakedMap(MaterialsOf($"{ArtRoot}/Props/gear_jar.prefab").FirstOrDefault(m => m.name == "jar_label"), "jar_label", "gear_jar");
+        }
+
+        /// <summary>
+        /// The room has aged (grime, soot, scuffs, worn paths) and the coat is oil-stained (obj.coat): both carry the aging
+        /// decals, which cast no shadow (they lie a millimetre off their surface).
+        /// </summary>
+        [TestCase(ArtRoot + "/Room/room_shell.prefab")]
+        [TestCase(ArtRoot + "/Props/coat.prefab")]
+        public void AgedSurfaces_CarryTheAgingDecals(string path)
+        {
+            var decals = Load(path).GetComponentsInChildren<Renderer>(true)
+                .Where(r => r.sharedMaterials.Any(m => m != null && m.name == "aging")).ToArray();
+            Assert.IsNotEmpty(decals, $"{path} has no aging decals");
+            AssertBakedMap(decals[0].sharedMaterials.First(m => m.name == "aging"), "aging", Id(path));
+            foreach (var r in decals)
+            {
+                Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.Off, r.shadowCastingMode, $"{r.name} casts no shadow");
+                // Their own renderer: a decal sharing one would switch the shadow of the surface under it off too.
+                Assert.IsTrue(r.sharedMaterials.All(m => m != null && m.name == "aging"), $"{r.name} holds only decals");
+            }
+        }
     }
 }

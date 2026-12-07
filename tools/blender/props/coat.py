@@ -15,7 +15,8 @@ folds fan from the peak to the shoulder points and the chest; drape folds run do
 toward the hem. The neck opening between the fronts is a recess, pinched shut at the hook and closing at the top
 button. The collar and the notched lapels are separate cloth layers lying on the fronts (ray-cast onto the body,
 4 and 3.5 mm thick), so their edges cast shadow lines. The right front overlaps the left and carries four brass
-buttons; flap pockets at the hips follow the cloth. The sleeves are flat, empty wool tubes (depth 0.4 of their
+buttons; flap pockets at the hips follow the cloth. Oil stains (obj.coat) are `aging` decals draped a millimetre
+off the cloth on an object of their own (stains()). The sleeves are flat, empty wool tubes (depth 0.4 of their
 width) sewn on along a seam over the shoulder point and hanging close in front of the body's sides: every sleeve
 vertex is kept 2 mm off the body, pockets and lapels (pushed out along the surface normal, never forward as a
 whole). Turned-back cuffs; cuffs and hem turn in to a lining so nothing reads as a hollow shell from below. build()
@@ -68,6 +69,12 @@ ARMPIT = (0.115, 1.36)                      # the seam's inner (front armhole) e
 HANG_X = (0.232, 0.245)                     # the hanging sleeve's outer edge: below the shoulder, at the cuff
 INNER_X = (0.115, 0.125)                    # its inner edge: at the armhole, at the cuff
 CUFF_Z, CUFF_H, CUFF_T = 0.93, 0.065, 0.0035
+# Oil stains (obj.coat: "기름 얼룩이 밴 작업복"): (atlas region of kit.AGING, x, z, size) of `aging` decals draped on
+# the cloth in front: below each pocket flap where hands were wiped, on the right sleeve above the cuff, on the left
+# front. Each lies on one surface (clear of flap edges, sleeve edges and buttons).
+STAINS = (("oil0", 0.06, 0.90, 0.11), ("oil1", -0.07, 0.97, 0.09), ("oil2", 0.18, 1.06, 0.065),
+          ("oil3", -0.05, 1.22, 0.08))
+STAIN_OFF, STAIN_STEP, STAIN_STEP_DEPTH = 0.001, 0.006, 0.003   # off the cloth; grid step; largest depth step
 
 
 def smooth(e0, e1, x):
@@ -435,6 +442,36 @@ def keep_apart(pairs):
             raise RuntimeError(f"coat: {name} cross at {len(hits)} face pairs, e.g. near {at[:6]}")
 
 
+def stains(cloth):
+    """The oil stains: per STAINS entry a grid of points ray-cast from the front onto `cloth` (objects), each lifted
+    STAIN_OFF along the cloth's normal, joined into quads where neighbours lie on one surface (no depth step over
+    STAIN_STEP_DEPTH), mapped once into the entry's atlas region."""
+    tree = BVHTree.FromPolygons(*objects_geometry(cloth))
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    for region, cx, cz, size in STAINS:
+        n = max(2, round(size / STAIN_STEP))
+        grid = {}
+        for i in range(n + 1):
+            for j in range(n + 1):
+                s, t = i / n, j / n
+                hit, nrm, _, _ = tree.ray_cast(Vector((cx + (s - 0.5) * size, -0.5, cz + (t - 0.5) * size)),
+                                               Vector((0, 1, 0)))
+                if hit is not None:
+                    nrm = -nrm if nrm.y > 0 else nrm
+                    grid[i, j] = (hit + nrm * STAIN_OFF, (s, t))
+        for i in range(n):
+            for j in range(n):
+                quad = [grid.get(c) for c in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))]
+                if None in quad or max(q[0].y for q in quad) - min(q[0].y for q in quad) > STAIN_STEP_DEPTH:
+                    continue
+                face = bm.faces.new([bm.verts.new(q[0]) for q in quad])      # counter-clockwise from the front
+                for loop, q in zip(face.loops, quad):
+                    loop[uv].uv = kit.aging_uv(region, *q[1])
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7)
+    return kit.from_bmesh("oil_stains", bm, mat="aging", smooth_angle=60, box_uv=False)
+
+
 # ---------- rail and hooks ----------
 
 def hook(x):
@@ -495,6 +532,9 @@ def build():
                 ("the right collar and lapel", [layer_objs[4]], [layer_objs[5]]),
                 ("the hanging loop and the hook", [hook_rail], [loop]),
                 ("the hook and the coat", [body_obj] + layer_objs + sleeve_objs, [hook_rail])])
+    # On its own object: the decal casts no shadow, and in Unity that is per renderer.
+    oil = stains([body_obj] + layer_objs + sleeve_objs)
+    keep_apart([("the oil stains and the buttons or the hook", buttons + [hook_rail], [oil])])
     kit.join("garment", [body_obj] + layer_objs + sleeve_objs + [loop] + buttons)
     kit.col("coat", (0.54, 0.15, z1 - HEM), (0, -0.075, (z1 + HEM) / 2))
 

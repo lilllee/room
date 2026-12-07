@@ -15,7 +15,8 @@ What the game drives (README, props.json):
 Construction: thick walnut top, dark walnut legs, aprons and low stretchers, drawer runners, the drawer (walnut
 front with two turned brass knobs and a brass escutcheon, walnut box), and a board of vertical planks on the wall
 with a shelf of parts boxes, two tool racks (screwdrivers, files), and on brass pegs a cross-peen hammer, a pair of
-pliers and a piercing saw. Bevels 1.5-3 mm on wood.
+pliers and a piercing saw. Bevels 1.5-3 mm on wood. The tools are bright forged `steel` (worn bright where held),
+so they read on the dark board; the lock's keyhole stays blackened `iron`.
 """
 import math
 
@@ -87,7 +88,7 @@ def rack(x0, x1, z, tools):
                            mat="brass"))
         out.append(kit.lathe("tool_handle", handle, (x, TOP_BACK - 0.03, z + 0.01), segments=16))
         out.append(kit.box("tool_blade", (bw, bd, bl), (x, TOP_BACK - 0.03, z + 0.005 - bl / 2), bevel=0.0004,
-                           segments=1, mat="iron"))
+                           segments=1, mat="steel"))
     return out
 
 
@@ -132,14 +133,14 @@ HAMMER_HANDLE = [(0.0, 0.0), (0.0085, 0.0), (0.0088, -0.03), (0.0072, -0.065), (
 
 
 def hammer():
-    """Cross-peen hammer lying on two pegs: iron head (flat face below, peen above), tapered walnut handle through
-    the eye, its end 0.5 mm proud with an iron wedge."""
+    """Cross-peen hammer lying on two pegs: steel head (flat face below, peen above), tapered walnut handle through
+    the eye, its end 0.5 mm proud with a steel wedge."""
     x, y, z = HAMMER_EYE
     head = HAMMER_HEAD + [(-hx, hz) for hx, hz in reversed(HAMMER_HEAD)]
     end = x + 0.0145
-    out = [plate("hammer_head", [(x + hx, z + hz) for hx, hz in head], y + 0.012, y - 0.012, "iron", bevel=0.0006),
+    out = [plate("hammer_head", [(x + hx, z + hz) for hx, hz in head], y + 0.012, y - 0.012, "steel", bevel=0.0006),
            kit.lathe("hammer_handle", HAMMER_HANDLE, (end, y, z), axis="X", segments=16),
-           kit.box("hammer_wedge", (0.0003, 0.0022, 0.013), (end + 0.00015, y, z), bevel=0, mat="iron")]
+           kit.box("hammer_wedge", (0.0003, 0.0022, 0.013), (end + 0.00015, y, z), bevel=0, mat="steel")]
     for px in (-0.20, -0.06):
         h = px - end
         r = next(r0 + (r1 - r0) * (h - h0) / (h1 - h0) for (r0, h0), (r1, h1) in zip(HAMMER_HANDLE, HAMMER_HANDLE[1:])
@@ -155,13 +156,13 @@ PLIERS_HALF = [(0.0015, -0.052, 0.0025), (0.001, -0.035, 0.004), (0.0, -0.012, 0
 
 
 def pliers():
-    """Pliers hung jaws down, the peg in the crotch of the handles: two iron halves riveted at the pivot."""
+    """Pliers hung jaws down, the peg in the crotch of the handles: two steel halves riveted at the pivot."""
     px, pz = PLIERS_PIVOT
     out = []
     for k, sx in enumerate((1, -1)):
         pts = [(px + sx * x, pz + z, w) for x, z, w in PLIERS_HALF]
         y0 = TOP_BACK - 0.018 - 0.0035 * k
-        out.append(plate("pliers_half", strip(pts), y0, y0 - 0.0035, "iron"))
+        out.append(plate("pliers_half", strip(pts), y0, y0 - 0.0035, "steel"))
     out.append(kit.cyl("pliers_rivet", 0.0035, 0.008, (px, TOP_BACK - 0.0255, pz), axis="Y", segments=12,
                        bevel=0.0004, mat="brass"))
     out.append(peg(px, pz + 0.035, r=0.0055))
@@ -174,16 +175,16 @@ SAW_HANDLE = [(0.0, 0.0), (0.0065, 0.0), (0.0085, -0.012), (0.011, -0.045), (0.0
 
 
 def piercing_saw():
-    """A clockmaker's piercing saw hung by its frame: square iron frame, blade between two clamps, walnut handle."""
+    """A clockmaker's piercing saw hung by its frame: square steel frame, blade between two clamps, walnut handle."""
     x, y, z = SAW_AT
     sq = [(-0.003, -0.003), (0.003, -0.003), (0.003, 0.003), (-0.003, 0.003)]
     out = [kit.moulding(sq, [(x, y, z + 0.20), (x + 0.085, y, z + 0.20), (x + 0.085, y, z + 0.035), (x, y, z + 0.035)],
-                        name="saw_frame", mat="iron", up=(0, -1, 0)),
-           kit.box("saw_blade", (0.0012, 0.0005, 0.15), (x, y, z + 0.1175), bevel=0, mat="iron"),
+                        name="saw_frame", mat="steel", up=(0, -1, 0)),
+           kit.box("saw_blade", (0.0012, 0.0005, 0.15), (x, y, z + 0.1175), bevel=0, mat="steel"),
            kit.cyl("saw_ferrule", 0.006, 0.012, (x, y, z + 0.026), segments=16, bevel=0.0004, mat="brass"),
            kit.lathe("saw_handle", SAW_HANDLE, (x, y, z + 0.020), segments=16)]
     for cz in (z + 0.039, z + 0.196):
-        out.append(kit.box("saw_clamp", (0.012, 0.01, 0.014), (x, y, cz), bevel=0.0005, segments=1, mat="iron"))
+        out.append(kit.box("saw_clamp", (0.012, 0.01, 0.014), (x, y, cz), bevel=0.0005, segments=1, mat="steel"))
         out.append(kit.cyl("saw_screw", 0.004, 0.005, (x, y - 0.0075, cz), axis="Y", segments=12, bevel=0.0004,
                            mat="brass"))
     out.append(peg(x + 0.045, z + 0.197 - 0.006))

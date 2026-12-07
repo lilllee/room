@@ -19,7 +19,8 @@ stops at the legs. Other wall props stop them at their props.json box (none reac
 wainscot runs start at the door's architrave, and both sides of the door share one bay width. check() places
 every built prop (tools/blender/out/<id>/<id>.blend) at its anchor and fails on any crossing of shell and prop
 surfaces, except a wall prop housed in the plaster behind its wall plane; props not built yet are tested as their
-props.json box.
+props.json box. The room's age is one object of `aging` decals (see aging()): thin quads off the wallpaper,
+skirting, floor and ceiling, each cut round every prop box and opening that reaches its plane.
 
 Wall frames (RoomBuilder): north +Y yaw 0, east +X yaw 90, south -Y yaw 180, west -X yaw 270; in a frame, local x
 runs along the wall (the viewer's right facing it), local y into the wall, z up.
@@ -321,6 +322,170 @@ def sweep(name, profile, z, z_span, mat):
     return out
 
 
+# ---------- age ----------
+# Thin `aging` decal quads (kit/materials.json; atlas regions kit.AGING, baked by kit/bake.py) laid a millimetre or
+# two off the surfaces they age, each mapped into its region by position (so a quad cut round a prop keeps the
+# pattern running). They stop at every prop whose props.json box reaches their plane and at the wall openings:
+# a decal never shows on or through a prop, and check() tests them like any shell surface.
+AGE_WALL, AGE_CORNER, AGE_PLUME = 0.0015, 0.002, 0.0025      # off the wallpaper (layers apart, so none coincide)
+AGE_FLOOR, AGE_CEILING = 0.0012, 0.0015
+SKIRT_FACE, SKIRT_TOP = SKIRTING[1][0], SKIRTING[2][1]       # the skirting's flat face: 22 mm off, to 0.148 m
+AGE_SKIRT = SKIRT_FACE + 0.0012
+PAPER_Z = (DADO_Z + DADO[-1][1] + 0.001, CEILING - CORNICE_H)  # the wallpaper between dado rail and cornice
+TOP_BAND, LOW_BAND = 0.6, 0.4                                # heights of the browning under the cornice / the rub
+PLUMES = {"sconce": 0.0, "desk_lamp": 0.45}                  # lamps that smoke the wall above them: where in the
+# plume region their wall starts (0 = just above the lamp; the desk lamp's is behind the workbench's tool board)
+WEAR = [(-2.05, -0.55, 1.30, 2.70), (-0.85, 0.55, -2.12, -1.35),     # floor worn in world (Blender) x0, x1, y0, y1:
+        (-2.25, -1.35, -0.25, 0.85), (1.65, 2.50, -0.85, 0.85)]      # the doorway, bench, safe and bookcase
+SOOT_DEPTH = 1.0                                                     # ceiling soot reaching out from the cornice
+
+
+def subtract(rect, blocks):
+    """Rectangle (a0, a1, b0, b1) minus the rectangles `blocks`: disjoint pieces covering the rest."""
+    a0, a1, b0, b1 = rect
+    for i, (c0, c1, d0, d1) in enumerate(blocks):
+        if c0 < a1 and c1 > a0 and d0 < b1 and d1 > b0:
+            rest, out = blocks[i + 1:], []
+            if c0 > a0:
+                out += subtract((a0, c0, b0, b1), rest)
+            if c1 < a1:
+                out += subtract((c1, a1, b0, b1), rest)
+            m0, m1 = max(a0, c0), min(a1, c1)
+            if d0 > b0:
+                out += subtract((m0, m1, b0, d0), rest)
+            if d1 < b1:
+                out += subtract((m0, m1, d1, b1), rest)
+            return out
+    return [rect]
+
+
+def age_blocks(k, off, margin=0.003):
+    """Rectangles a decal plane must leave free: on wall k (k None: the floor) at `off` from the surface, every
+    prop's props.json box and scribe blocks (the safe's plinth is wider than its box) that reach the plane (local
+    (x0, x1, z0, z1) on a wall, world (x0, x1, y0, y1) on the floor), and on a wall its openings, all grown by
+    `margin`."""
+    out, blocks = [], scribes()
+    boxes = []
+    for pid, at in anchors().items():
+        boxes.append(prop_box(pid, at))
+        front = (kit.spec(pid)["center"] - kit.spec(pid)["size"] / 2).y
+        boxes += [prop_box(pid, at, (x0, front, z0), (x1, -gap, z1)) for x0, x1, z0, z1, gap in blocks.get(pid, [])]
+    for lo, hi in boxes:
+        if k is None:
+            if lo.z < off + margin:
+                out.append((lo.x - margin, hi.x + margin, lo.y - margin, hi.y + margin))
+            continue
+        inv = frame(k).inverted()
+        pts = [inv @ Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
+        llo = Vector([min(p[i] for p in pts) for i in range(3)])
+        lhi = Vector([max(p[i] for p in pts) for i in range(3)])
+        if lhi.y > -off - margin and llo.y < -off + margin:
+            out.append((llo.x - margin, lhi.x + margin, llo.z - margin, lhi.z + margin))
+    if k is not None:
+        out += [(x0 - margin, x1 + margin, z0 - margin, z1 + margin) for x0, x1, z0, z1, _ in holes()[k]]
+    return out
+
+
+class Decals:
+    """The aging quads, gathered into one bmesh."""
+
+    def __init__(self):
+        self.bm = bmesh.new()
+        self.uv = self.bm.loops.layers.uv.new("UVMap")
+
+    def quad(self, corners, region, st):
+        """A quad through `corners` (world, counter-clockwise seen from its front) at region coordinates `st`."""
+        face = self.bm.faces.new([self.bm.verts.new(c) for c in corners])
+        for loop, (s, t) in zip(face.loops, st):
+            loop[self.uv].uv = kit.aging_uv(region, s, t)
+
+    def lay(self, m, region, rect, base, blocks, down=False):
+        """Region `region` laid over `base` (a0, a1, b0, b1: where its s, t run 0..1; a base given high to low
+        mirrors it) on the plane of `m`'s local axes 1 and 2 (`m` maps (a, b) to world), over `rect` (sorted)
+        less `blocks` (in the same a, b); facing `m`'s side of the plane, or the other with `down`."""
+        a0b, a1b, b0b, b1b = base
+        for a0, a1, b0, b1 in subtract(rect, blocks):
+            if a1 - a0 < 0.002 or b1 - b0 < 0.002:
+                continue
+            pts = [(a0, b0), (a1, b0), (a1, b1), (a0, b1)]
+            if down:
+                pts.reverse()
+            self.quad([m(a, b) for a, b in pts], region,
+                      [((a - a0b) / (a1b - a0b), (b - b0b) / (b1b - b0b)) for a, b in pts])
+
+    def on_wall(self, k, off, region, rect, base, blocks):
+        """On wall k, `off` in front of it: (a, b) = (local x, z); faces the room."""
+        m = frame(k)
+        self.lay(lambda x, z: m @ Vector((x, -off, z)), region, rect, base, blocks)
+
+    def on_floor(self, k, z, region, rect, base, blocks, down=False):
+        """On the horizontal plane at z, (a, b) = wall k's local (x, y) (k None: world x, y); faces up (the
+        floor) or, with `down`, down (the ceiling). `blocks` are world rectangles (age_blocks(None, ..))."""
+        m = frame(k) if k is not None else Matrix()
+        inv = m.inverted()
+        local = []
+        for x0, x1, y0, y1 in blocks:
+            c = [inv @ Vector((x, y, 0.0)) for x in (x0, x1) for y in (y0, y1)]
+            local.append((min(p.x for p in c), max(p.x for p in c), min(p.y for p in c), max(p.y for p in c)))
+        self.lay(lambda x, y: m @ Vector((x, y, z)), region, rect, base, local, down)
+
+
+def aging():
+    """The room's age: browning under the cornice and a rubbed band above the dado rail on every wall, dirt in the
+    four corners, soot above the lamps (and on the ceiling over the sconce), scuffed skirting, dust along it on the
+    floor, and the floor worn where people walk and stand. One object of `aging` decals."""
+    d = Decals()
+    span, end = 2 * IN, IN - AGE_WALL
+    band_w = kit.AGING["top"][4]
+    floor = age_blocks(None, AGE_FLOOR)
+    at = anchors()
+    for k in range(4):
+        # Walls 0/1 and 2/3 share the 12 m bands side by side; opposite walls repeat them (never seen together).
+        u0 = -IN - (k % 2) * span
+        wall = age_blocks(k, AGE_WALL)
+        top = (-end, end, PAPER_Z[1] - TOP_BAND, PAPER_Z[1])
+        d.on_wall(k, AGE_WALL, "top", top, (u0, u0 + band_w, top[2], top[3]), wall)
+        low = (-end, end, PAPER_Z[0], PAPER_Z[0] + LOW_BAND)
+        d.on_wall(k, AGE_WALL, "low", low, (u0, u0 + band_w, PAPER_Z[0] - 0.001, low[3]), wall)
+        # Corner k: wall k's right end meets wall k+1's left end; the region's x = 0 is the corner on both.
+        w_c, h_c = kit.AGING[f"corner{k}"][4:]
+        z_c = (PAPER_Z[0] - 0.001, PAPER_Z[0] - 0.001 + h_c)
+        right, n = IN - AGE_CORNER, (k + 1) % 4
+        d.on_wall(k, AGE_CORNER, f"corner{k}", (right - w_c, right, PAPER_Z[0], PAPER_Z[1]), (IN, IN - w_c, *z_c),
+                  age_blocks(k, AGE_CORNER))
+        d.on_wall(n, AGE_CORNER, f"corner{k}", (-right, -right + w_c, PAPER_Z[0], PAPER_Z[1]),
+                  (-IN, -IN + w_c, *z_c), age_blocks(n, AGE_CORNER))
+        # The skirting's flat face (odd walls mirror the 6 m region), and the floor's dust along it (y = 0 at the
+        # skirting).
+        sk_w, sk_h = kit.AGING["skirting"][4:]
+        d.on_wall(k, AGE_SKIRT, "skirting", (-IN + AGE_SKIRT, IN - AGE_SKIRT, 0.001, SKIRT_TOP - 0.001),
+                  (IN, IN - sk_w, 0.0, sk_h) if k % 2 else (-IN, -IN + sk_w, 0.0, sk_h), age_blocks(k, AGE_SKIRT))
+        edge_h = kit.AGING["floor_edge"][5]
+        d.on_floor(k, AGE_FLOOR, "floor_edge",
+                   (-IN + SKIRT_FACE, IN - SKIRT_FACE, -SKIRT_FACE - edge_h, -SKIRT_FACE - 0.0005),
+                   (u0, u0 + band_w, -SKIRT_FACE, -SKIRT_FACE - edge_h), floor)
+    for pid, start in PLUMES.items():
+        k = wall_of(at[pid])
+        c = frame(k).inverted() @ at[pid]
+        blocks = age_blocks(k, AGE_PLUME)
+        top = max(z1 for x0, x1, z0, z1 in blocks if x0 < c.x < x1)          # the top of what stands below it
+        w_p = kit.AGING["plume"][4]
+        z_base = (top - start * PAPER_Z[1]) / (1 - start)        # region y = 0, so the wall from `top` shows
+        d.on_wall(k, AGE_PLUME, "plume", (c.x - w_p / 2, c.x + w_p / 2, top, PAPER_Z[1]),
+                  (c.x - w_p / 2, c.x + w_p / 2, z_base, PAPER_Z[1]), blocks)
+    # Ceiling soot over the sconce, reaching out from the cornice (region y = 1 at the cornice).
+    sc = at["sconce"]
+    k = wall_of(sc)
+    c = frame(k).inverted() @ sc
+    w_s = kit.AGING["ceiling_soot"][4]
+    edge = -CORNICE[-2][0]
+    d.on_floor(k, CEILING - AGE_CEILING, "ceiling_soot", (c.x - w_s / 2, c.x + w_s / 2, edge - SOOT_DEPTH, edge),
+               (c.x - w_s / 2, c.x + w_s / 2, edge - SOOT_DEPTH, edge), [], down=True)
+    for rect in WEAR:
+        d.on_floor(None, AGE_FLOOR, "wear", rect, rect, floor)
+    return kit.from_bmesh("aging", d.bm, mat="aging", smooth_angle=0.0, box_uv=False)
+
+
 # ---------- the prop ----------
 
 def build():
@@ -333,6 +498,7 @@ def build():
     kit.join("woodwork", frame_pieces + sweep("skirting", SKIRTING, 0.0, SKIRTING[-1][1], "dark_walnut")
              + sweep("dado_rail", DADO, DADO_Z, DADO[-1][1], "dark_walnut"))
     kit.shade(kit.join("wainscot_panels", panels), PANEL_SMOOTH)      # join reshades at the kit's 35 degrees
+    aging()
 
     # Colliders: floor, ceiling, and each wall's slab (the north one round the doorway); props stand in front.
     kit.col("floor", (2 * IN, 2 * IN, -FLOOR_BOTTOM), (0, 0, FLOOR_BOTTOM / 2))

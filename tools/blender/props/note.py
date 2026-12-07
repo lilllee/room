@@ -9,7 +9,9 @@ its COL_ box keeps the full 1 cm, which keeps it easy to click.
 
 A sheet that was folded in half and opened again: the crease (across the middle, along Y) lies on the surface and
 each half rises a few degrees toward its edge, with the front right corner curling up a little more where a thumb
-turned it. Paper material, box-projected like everything else.
+turned it. The written side (top) carries `note`, the sheet's own map (paper with lines of writing, baked by
+kit/bake.py) laid on once: U across the 160 mm width, V up the 120 mm depth to 0.75 (the map's tile is the
+sheet's width square). Underside and edges stay box-projected `paper`.
 """
 import math
 
@@ -40,12 +42,17 @@ def sheet():
     nx, ny = GRID
     w, d = SHEET
     bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
     coords = [[(-w / 2 + w * i / nx, -d / 2 + d * j / ny) for j in range(ny + 1)] for i in range(nx + 1)]
     bot = [[bm.verts.new((x, y, height(x, y))) for x, y in row] for row in coords]
     top = [[bm.verts.new((x, y, height(x, y) + THICK)) for x, y in row] for row in coords]
     for i in range(nx):
         for j in range(ny):
-            bm.faces.new((top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1]))
+            face = bm.faces.new((top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1]))
+            face.material_index = 1
+            for loop in face.loops:
+                x, y = loop.vert.co.x, loop.vert.co.y
+                loop[uv].uv = ((x + w / 2) / w, (y + d / 2) / w)
             bm.faces.new((bot[i][j + 1], bot[i + 1][j + 1], bot[i + 1][j], bot[i][j]))
     # The edges: walk the boundary once and close it with thin side faces.
     ring = [(i, 0) for i in range(nx)] + [(nx, j) for j in range(ny)] + \
@@ -54,7 +61,9 @@ def sheet():
         a, b = ring[(k + 1) % len(ring)], (i, j)
         bm.faces.new((bot[b[0]][b[1]], bot[a[0]][a[1]], top[a[0]][a[1]], top[b[0]][b[1]]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return kit.from_bmesh("sheet", bm, mat="paper", origin=(0, 0, 0))
+    obj = kit.from_bmesh("sheet", bm, mat=["paper", "note"], origin=(0, 0, 0), box_uv=False)
+    kit.uv_box(obj, faces=[p.index for p in obj.data.polygons if p.material_index == 0])
+    return obj
 
 
 def build():
