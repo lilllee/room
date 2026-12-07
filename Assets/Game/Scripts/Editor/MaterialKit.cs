@@ -17,7 +17,6 @@ namespace Workshop.EditorTools
         public const string DefaultKitDir = "Assets/Game/Art/Textures/kit";
         public const string DefaultMaterialsDir = "Assets/Game/Art/Materials";
         const string ClueTextureDir = "Assets/Game/Art/Textures";
-        const float TransparentAlpha = 0.2f;
 
         [Serializable]
         public class Entry
@@ -32,6 +31,9 @@ namespace Workshop.EditorTools
             public float[] emission;
             public bool shadows;
             public bool transparent;
+            /// <summary>A transparent entry's coverage (0..1], required there. Glass: the share of its diffuse light (the
+            /// highlight keeps full strength). Decal (transparent with maps): a factor on the baked albedo's alpha.</summary>
+            public float alpha;
             /// <summary>Clue texture in Art/Textures (without .png), or empty.</summary>
             public string texture;
             public bool cutout;
@@ -42,6 +44,11 @@ namespace Workshop.EditorTools
             /// <summary>True: surfaces in this material take no shadows (URP Lit's _RECEIVE_SHADOWS_OFF). For the clock
             /// faces, which room lights graze, so a shadow-map texel smears across the clue. Absent means false.</summary>
             public bool receive_shadows_off;
+
+            public bool Emissive => emission != null && emission.Any(c => c > 0f);
+
+            /// <summary>Transparent with baked maps: laid over another surface, its albedo alpha is coverage.</summary>
+            public bool Decal => transparent && maps;
         }
 
         [Serializable]
@@ -79,8 +86,10 @@ namespace Workshop.EditorTools
             if (isNew)
                 mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
 
+            if (e.transparent && !(e.alpha > 0f && e.alpha <= 1f))
+                throw new InvalidOperationException($"materials.json '{e.name}': a transparent entry needs an alpha in (0, 1], got {e.alpha}");
             var rgb = e.color;
-            float alpha = e.transparent ? TransparentAlpha : 1f;
+            float alpha = e.transparent ? e.alpha : 1f;
             mat.SetColor("_BaseColor", new Color(rgb[0], rgb[1], rgb[2], alpha));
             mat.SetFloat("_Metallic", e.metallic);
             mat.SetTexture("_MetallicGlossMap", null);
@@ -95,8 +104,11 @@ namespace Workshop.EditorTools
             {
                 mat.SetTexture("_BaseMap", albedo);
                 mat.SetColor("_BaseColor", new Color(1f, 1f, 1f, alpha)); // the baked albedo already carries the colour
-                mat.SetFloat("_SmoothnessTextureChannel", 1f);
-                mat.SetFloat("_Smoothness", 1f); // URP multiplies albedo alpha by this; the bake carries the table value.
+                if (!e.Decal)
+                {
+                    mat.SetFloat("_SmoothnessTextureChannel", 1f);
+                    mat.SetFloat("_Smoothness", 1f); // URP multiplies albedo alpha by this; the bake carries the table value.
+                }
             }
             else if (!e.maps && !string.IsNullOrEmpty(e.texture))
             {
@@ -115,9 +127,11 @@ namespace Workshop.EditorTools
             if (normal != null) mat.EnableKeyword("_NORMALMAP"); else mat.DisableKeyword("_NORMALMAP");
 
             SetCutout(mat, e.cutout);
-            SetTransparent(mat, e.transparent);
-            mat.SetFloat("_ReceiveShadows", e.receive_shadows_off ? 0f : 1f);
-            if (e.receive_shadows_off) mat.EnableKeyword("_RECEIVE_SHADOWS_OFF"); else mat.DisableKeyword("_RECEIVE_SHADOWS_OFF");
+            SetTransparent(mat, e.transparent, e.Decal);
+            // A light-giving surface takes no shadow: its light sits in or behind it.
+            bool receivesNone = e.receive_shadows_off || e.Emissive;
+            mat.SetFloat("_ReceiveShadows", receivesNone ? 0f : 1f);
+            SetKeyword(mat, "_RECEIVE_SHADOWS_OFF", receivesNone);
 
             // Emission stays enabled (black when none) so hover highlights and lamps can light it. URP keeps
             // _EMISSION only while a GI emissive flag is set (BaseShaderGUI.SetMaterialKeywords); RealtimeEmissive
@@ -160,9 +174,13 @@ namespace Workshop.EditorTools
             if (cutout) mat.EnableKeyword("_ALPHATEST_ON"); else mat.DisableKeyword("_ALPHATEST_ON");
         }
 
-        static void SetTransparent(Material mat, bool transparent)
+        /// <summary>Alpha blending. Glass keeps URP's "preserve specular" (its highlight is not scaled by alpha); a decal
+        /// does not, so its highlight fades with its coverage and its transparent margin changes nothing.</summary>
+        static void SetTransparent(Material mat, bool transparent, bool decal)
         {
             mat.SetFloat("_Surface", transparent ? 1f : 0f);
+            mat.SetFloat("_Blend", 0f);
+            mat.SetFloat("_BlendModePreserveSpecular", transparent && decal ? 0f : 1f);
             mat.SetFloat("_SrcBlend", transparent ? (float)UnityEngine.Rendering.BlendMode.SrcAlpha : 1f);
             mat.SetFloat("_DstBlend", transparent ? (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha : 0f);
             mat.SetFloat("_ZWrite", transparent ? 0f : 1f);

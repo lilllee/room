@@ -334,6 +334,44 @@ class UvTests(unittest.TestCase):
         self.assertAlmostEqual(max(xs) - min(xs), 0.04, places=5)
 
 
+class TableTests(unittest.TestCase):
+    def test_transparent_entries_carry_an_alpha(self):
+        for e in kit.table().values():
+            if e["transparent"]:
+                self.assertTrue(0 < e.get("alpha", 0) <= 1, e["name"])
+
+    def test_clear_glass_is_clear(self):
+        """No white fill: the diffuse light the glass adds (alpha x (1 - metallic) x colour) stays under 4 % (the milky
+        glass added 17 %), a faint glaze that keeps the jar's outline; the room
+        has no reflection probe, so the lights' highlights show the glass, and the metallic share strengthens them
+        (F0 = lerp(0.04, colour, metallic) at least 0.1)."""
+        g = kit.table()["clear_glass"]
+        self.assertLessEqual(g["alpha"], 0.2)
+        self.assertLess(g["alpha"] * (1 - g["metallic"]) * max(g["color"]), 0.04)
+        f0 = 0.04 * (1 - g["metallic"]) + g["metallic"] * min(g["color"])
+        self.assertGreaterEqual(f0, 0.1)
+        self.assertGreaterEqual(g["smoothness"], 0.85)
+
+    def test_decals_cast_no_shadow(self):
+        for e in kit.table().values():
+            if kit.is_decal(e):
+                self.assertFalse(e["shadows"], e["name"])
+
+    def test_glass_preview_adds_the_highlight_at_full_strength(self):
+        kit.reset("t_mat")
+        nt = kit.mat("clear_glass").node_tree
+        out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+        self.assertEqual(out.inputs["Surface"].links[0].from_node.type, "ADD_SHADER")
+        mix = next(n for n in nt.nodes if n.type == "MIX_SHADER")
+        self.assertAlmostEqual(mix.inputs["Fac"].default_value, kit.table()["clear_glass"]["alpha"], places=5)
+
+    def test_aging_uv_stays_inside_its_region(self):
+        x0, y0, x1, y1, _, _ = kit.AGING["wear"]
+        for s, t in ((0, 0), (1, 1), (0.5, 0.25)):
+            u, v = kit.aging_uv("wear", s, t)
+            self.assertTrue(x0 < u * kit.AGING_SIZE < x1 and y0 < v * kit.AGING_SIZE < y1, (s, t, u, v))
+
+
 class HelperTests(unittest.TestCase):
     def test_mat_unknown_name_raises(self):
         kit.reset("t_mat")

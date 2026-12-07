@@ -58,7 +58,6 @@ MODEL = "Model"          # collection holding the prop
 STAGE = "Stage"          # preview rig; never exported, never checked
 COL_PREFIX = "COL_"
 DEFAULT_UV_METRES = 0.5
-TRANSPARENT_ALPHA = 0.2  # MaterialKit.TransparentAlpha: a transparent table entry's alpha in Unity
 UPRIGHT = {"wallpaper"}  # textures with a fixed up: V follows world Z on vertical faces
 SPEC_ALIASES = {"note": "note1"}   # one note model serves the prefabs note1..note4
 
@@ -69,6 +68,37 @@ PIVOT_TOLERANCE = 0.005
 BOTTOM_TOLERANCE = 0.005
 COVER_MARGIN = 0.001     # a point closer than this to a box face does not count as covered
 BUDGET_SMALL, BUDGET_LARGE, BUDGET_ROOM = 5000, 20000, 250000
+
+# The aging decal atlas (materials.json `aging`, baked by bake.py): AGING_SIZE px square; each region is
+# (x0, y0, x1, y1) in pixels (y up from V = 0) and the (width, height) in metres it is drawn at. Regions keep a gutter
+# of bare pixels between them. Prop scripts map their decal quads into a region with aging_uv().
+AGING_SIZE = 2048
+AGING = {
+    "top": (0, 0, 2048, 384, 12.0, 0.6),             # under the cornice; 12 m: two walls' worth
+    "low": (0, 400, 2048, 656, 12.0, 0.4),           # above the dado rail
+    "skirting": (0, 672, 2048, 800, 6.0, 0.15),      # the skirting's face
+    "floor_edge": (0, 816, 2048, 912, 12.0, 0.12),   # the floor along the skirting
+    "corner0": (8, 928, 248, 1952, 0.3, 2.1),        # a room corner, x = 0 at the corner
+    "corner1": (264, 928, 504, 1952, 0.3, 2.1),
+    "corner2": (520, 928, 760, 1952, 0.3, 2.1),
+    "corner3": (776, 928, 1016, 1952, 0.3, 2.1),
+    "plume": (1032, 928, 1528, 1952, 0.7, 0.85),     # above a lamp, y = 0 just above it
+    "ceiling_soot": (1544, 928, 2040, 1424, 1.0, 1.0),
+    "wear": (1544, 1440, 2040, 1936, 1.6, 1.6),      # a worn floor patch; streaks along x
+    "oil0": (8, 1968, 80, 2040, 0.12, 0.12),         # oil stains on cloth
+    "oil1": (96, 1968, 168, 2040, 0.12, 0.12),
+    "oil2": (184, 1968, 256, 2040, 0.12, 0.12),
+    "oil3": (272, 1968, 344, 2040, 0.12, 0.12),
+}
+
+
+def aging_uv(region, s, t):
+    """Atlas UV of the point (s, t) in 0..1 across `region` of AGING (s along its width, t up its height), kept half
+    a pixel inside the region so filtering never reads the gutter."""
+    x0, y0, x1, y1, _, _ = AGING[region]
+    m = 0.5
+    return ((x0 + m + s * (x1 - x0 - 2 * m)) / AGING_SIZE, (y0 + m + t * (y1 - y0 - 2 * m)) / AGING_SIZE)
+
 
 _cache = {}
 
@@ -240,15 +270,19 @@ def mat(name):
     bsdf.inputs["Roughness"].default_value = 1 - entry["smoothness"]
 
     albedo = os.path.join(KIT_TEXTURES_DIR, name + "_albedo.png")
+    coverage = None
     if entry["maps"] and os.path.exists(albedo):
         tex = N("ShaderNodeTexImage")
         tex.image = _image(albedo, non_color=False)
         L(tex.outputs["Color"], bsdf.inputs["Base Color"])
-        rough = N("ShaderNodeMath")
-        rough.operation = "SUBTRACT"
-        rough.inputs[0].default_value = 1.0
-        L(tex.outputs["Alpha"], rough.inputs[1])
-        L(rough.outputs[0], bsdf.inputs["Roughness"])
+        if is_decal(entry):
+            coverage = tex.outputs["Alpha"]
+        else:
+            rough = N("ShaderNodeMath")
+            rough.operation = "SUBTRACT"
+            rough.inputs[0].default_value = 1.0
+            L(tex.outputs["Alpha"], rough.inputs[1])
+            L(rough.outputs[0], bsdf.inputs["Roughness"])
     elif not entry["maps"] and entry.get("texture"):
         tex = N("ShaderNodeTexImage")
         tex.image = _image(os.path.join(TEXTURES_DIR, entry["texture"] + ".png"), non_color=False)
@@ -277,14 +311,43 @@ def mat(name):
         L(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
     if entry.get("transparent"):
-        bsdf.inputs["Alpha"].default_value = TRANSPARENT_ALPHA
         m.surface_render_method = "BLENDED"
         m.use_backface_culling = True       # Unity's Lit culls back faces: one layer of glass, not two
+        if is_decal(entry):
+            # A decal: the baked alpha (times the table alpha) is coverage of all its shading (MaterialKit turns
+            # URP's "preserve specular" off for it).
+            if coverage is not None:
+                scale = N("ShaderNodeMath")
+                scale.operation = "MULTIPLY"
+                scale.inputs[1].default_value = entry["alpha"]
+                L(coverage, scale.inputs[0])
+                L(scale.outputs[0], bsdf.inputs["Alpha"])
+            else:
+                bsdf.inputs["Alpha"].default_value = entry["alpha"]
+        else:
+            # Glass, as URP draws it with "preserve specular": alpha weighs the diffuse part over what lies behind,
+            # the highlight is added at full strength. (Principled's own alpha would scale the highlight too.)
+            diffuse = N("ShaderNodeBsdfDiffuse")
+            diffuse.inputs["Color"].default_value = (*color, 1)
+            glass = N("ShaderNodeMixShader")
+            glass.inputs["Fac"].default_value = entry["alpha"]
+            L(N("ShaderNodeBsdfTransparent").outputs["BSDF"], glass.inputs[1])
+            L(diffuse.outputs["BSDF"], glass.inputs[2])
+            bsdf.inputs["Base Color"].default_value = (0, 0, 0, 1)    # the Principled carries the highlight only
+            add = N("ShaderNodeAddShader")
+            L(glass.outputs["Shader"], add.inputs[0])
+            L(bsdf.outputs["BSDF"], add.inputs[1])
+            L(add.outputs["Shader"], out.inputs["Surface"])
     if _emissive(entry):
         glow = [c ** 2.2 for c in entry["emission"]]
         bsdf.inputs["Emission Color"].default_value = (*glow, 1)
         bsdf.inputs["Emission Strength"].default_value = 1.0
     return m
+
+
+def is_decal(entry):
+    """A transparent entry with baked maps: laid over another surface; its albedo's alpha is coverage."""
+    return bool(entry.get("transparent") and entry["maps"])
 
 
 def _as_mat(m):
@@ -513,13 +576,15 @@ def bevel_hard_edges(bm, width, segments=2, angle=30.0):
                     affect="EDGES", clamp_overlap=True, material=-1)
 
 
-def from_bmesh(name, bm, mat="walnut", origin=None, smooth_angle=35.0):
+def from_bmesh(name, bm, mat="walnut", origin=None, smooth_angle=35.0, box_uv=True):
     """Wrap your own bmesh (world coordinates) as a kit object: under the root, shaded and box-UV'd. Assign
-    per-face material indices in the bmesh and pass a list of materials to use several."""
+    per-face material indices in the bmesh and pass a list of materials to use several. box_uv=False keeps the
+    bmesh's own UV layer (sheets and decals that map one texture once)."""
     mats = mat if isinstance(mat, (list, tuple)) else [mat]
     obj = _object(name, bm, mats, origin=Vector(origin) if origin is not None else Vector())
     shade(obj, smooth_angle)
-    uv_box(obj)
+    if box_uv:
+        uv_box(obj)
     return obj
 
 
@@ -558,12 +623,13 @@ def join(name, objects):
 _PLANES = {0: (1, 2), 1: (0, 2), 2: (0, 1)}
 
 
-def uv_box(obj, metres_per_uv=None, grain=None):
+def uv_box(obj, metres_per_uv=None, grain=None, faces=None):
     """Box-project UVs in world space: each face onto the plane of its dominant normal axis, 1 UV unit =
     `metres_per_uv` (default: each face material's uv_metres, else 0.5 m). U (the wood grain) follows `grain`
     ("X", "Y", "Z"; default the object's longest axis) where the face plane contains it. Textures are never
-    mirrored: U runs to the right as seen from outside the face. Wallpaper keeps V on world up."""
-    _uv_box_faces(obj, range(len(obj.data.polygons)), metres_per_uv, grain)
+    mirrored: U runs to the right as seen from outside the face. Wallpaper keeps V on world up. `faces` (polygon
+    indices) limits it to those faces, keeping the others' own UVs."""
+    _uv_box_faces(obj, range(len(obj.data.polygons)) if faces is None else faces, metres_per_uv, grain)
 
 
 def _uv_box_faces(obj, faces, metres_per_uv, grain):

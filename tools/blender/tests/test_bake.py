@@ -82,3 +82,84 @@ class MetalTests(unittest.TestCase):
         low = height < np.percentile(height, 5)
         high = height > np.percentile(height, 50)
         self.assertGreater(redness[low].mean(), 1.15 * redness[high].mean())
+
+
+class AgedBrassTests(unittest.TestCase):
+    def test_brass_shows_bright_and_tarnished_metal_on_a_small_part(self):
+        """Value variation at 5-20 mm (a watch cover, a hinge): blurred to 2 mm, luma still varies by > 5 %."""
+        T, lin, _, _ = generate("brass")
+        luma = T.blur(lin @ LUMA, T.mm(2.0))
+        self.assertGreater(luma.std() / luma.mean(), 0.05)
+
+    def test_tarnished_brass_is_greyer_than_bright_brass(self):
+        T, lin, _, _ = generate("brass")
+        luma = lin @ LUMA
+        sat = (lin.max(axis=-1) - lin.min(axis=-1)) / (lin.max(axis=-1) + 1e-9)
+        dark, bright = luma < np.percentile(luma, 20), luma > np.percentile(luma, 80)
+        self.assertLess(sat[dark].mean(), sat[bright].mean())
+
+
+class SheetTests(unittest.TestCase):
+    """The note and the jar label: one sheet each, mapped once (the tile spans the sheet's width)."""
+
+    def sheet(self, name, n):
+        entry = kit.table()[name]
+        T = bake.Tile(n, entry["uv_metres"], bake.SEEDS[name])
+        lin, _, _ = bake.GENERATORS[name](T, entry)
+        luma = lin @ LUMA
+        ink = luma < 0.6 * np.median(luma)
+        mm_v, mm_u = T.v * T.px * 1000, T.u * T.px * 1000
+        return ink, mm_u, mm_v
+
+    def test_note_carries_lines_of_writing_inside_its_margins(self):
+        ink, u, v = self.sheet("note", 1024)
+        self.assertGreater(ink.mean(), 0.01, "the note shows writing")
+        margin = (u < 10) | (u > 150) | (v < 10) | (v > 110)
+        self.assertFalse(ink[margin].any(), "ink stays inside the margins of the 160 x 120 mm sheet")
+        rows = ink.any(axis=1)
+        lines = np.count_nonzero(np.diff(rows.astype(int)) == 1)
+        self.assertGreaterEqual(lines, 5, "several lines of writing")
+
+    def test_label_writing_stays_on_the_label(self):
+        ink, u, v = self.sheet("jar_label", 512)
+        w, h = bake.LABEL_SIZE
+        self.assertAlmostEqual(kit.table()["jar_label"]["uv_metres"] * 1000, w)
+        on = (v > 1.5) & (v < h - 1.5) & (u > 1.5) & (u < w - 1.5)
+        self.assertGreater(ink[on].mean(), 0.03, "'수리 대기' is written on the label")
+        # Beyond the label (unmapped) only the paper's own specks: no stroke (one would be ~0.2 % of it).
+        self.assertLess(ink[v > h].mean(), 0.0005, "nothing written beyond the label")
+
+    def test_label_text_is_the_examine_text(self):
+        self.assertEqual(bake.LABEL_TEXT, "수리 대기")
+        self.assertTrue(all(ch in bake.LABEL_GLYPHS for ch in bake.LABEL_TEXT if ch != " "))
+
+
+class AgingAtlasTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        entry = kit.table()["aging"]
+        T = bake.Tile(kit.AGING_SIZE, 1.0, bake.SEEDS["aging"])
+        cls.rgb, cls.alpha, _ = bake.aging(T, entry)
+
+    def test_every_region_has_coverage_and_the_gutters_none(self):
+        used = np.zeros_like(self.alpha, dtype=bool)
+        for name, (x0, y0, x1, y1, _, _) in kit.AGING.items():
+            self.assertGreater(self.alpha[y0:y1, x0:x1].max(), 0.1, name)
+            used[y0:y1, x0:x1] = True
+        self.assertEqual(self.alpha[~used].max(), 0.0)
+
+    def test_aging_is_restrained(self):
+        """Lived-in, not ruined: no room decal covers its surface by more than 65 % (the coat's oil soaks in deeper,
+        up to 80 %), and most of each wall band is light."""
+        for name, (x0, y0, x1, y1, _, _) in kit.AGING.items():
+            self.assertLessEqual(self.alpha[y0:y1, x0:x1].max(), 0.8 if name.startswith("oil") else 0.65, name)
+        for band in ("top", "low"):
+            x0, y0, x1, y1, _, _ = kit.AGING[band]
+            self.assertLess(np.median(self.alpha[y0:y1, x0:x1]), 0.2, band)
+
+    def test_regions_fit_the_atlas_without_overlap(self):
+        boxes = list(kit.AGING.values())
+        for i, a in enumerate(boxes):
+            self.assertTrue(0 <= a[0] < a[2] <= kit.AGING_SIZE and 0 <= a[1] < a[3] <= kit.AGING_SIZE, a)
+            for b in boxes[i + 1:]:
+                self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3], (a, b))

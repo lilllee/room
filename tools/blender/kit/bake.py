@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import kit  # noqa: E402
 
 SHEETS_DIR = os.path.join(kit.OUT_DIR, "bake")
-SIZES = {"floor": 2048, "wallpaper": 2048}
+SIZES = {"floor": 2048, "wallpaper": 2048, "aging": kit.AGING_SIZE, "jar_label": 512}
 LEATHER = "leather"
 
 
@@ -626,33 +626,82 @@ def scratches(T, count, length_mm, depth, angle_spread=math.pi, base_angle=0.0):
 
 
 def brass(T, e):
-    """Hand-polished brass: an even metal colour under a fine directional polish (long brushed lines), the
-    hairline scratches of years of rubbing (bright and a little rough), short circular rubbing marks a shade
-    lighter or darker, a fine speckle of patina and the odd pit. Nothing is broader than a couple of
-    centimetres, so the tile never shows as a repeat; tarnish in recesses belongs to the model."""
+    """Old brass, polished by hand for decades and dulled between polishings. A fine directional polish; hairline
+    scratches and small rubbing marks scaled for small parts (a watch cover, a hinge, a dial drum): 1-4 mm long,
+    faint; and tarnish, where the cloth reaches less often: an olive-brown dulling, darker and greyer than the bright
+    metal, in patches of a few millimetres to two centimetres, so even a small part shows bright and dull metal.
+    A fine speckle of patina and the odd pit. Nothing is broader than a couple of centimetres, so the tile never
+    shows as a repeat; tarnish in recesses belongs to the model."""
     n = T.n
     rng = T.rng
     polish = T.noise(60, n / 2, slope=0.3, stretch=40, angle=0.15)
-    hair = np.clip(scratches(T, 2500, 9, 1.0), 0, 1)
-    stray = np.clip(scratches(T, 80, 35, 1.0), 0, 1)
+    hair = np.clip(scratches(T, 3000, 3.5, 1.0), 0, 1)
+    stray = np.clip(scratches(T, 160, 10, 1.0), 0, 1)
     rub_light, rub_dark = np.zeros((n, n)), np.zeros((n, n))
-    for _ in range(900):
+    for _ in range(1500):
         cx, cy = rng.uniform(0, n), rng.uniform(0, n)
-        radius = T.mm(rng.uniform(4, 12))
+        radius = T.mm(rng.uniform(1.5, 5))
         a0 = rng.uniform(0, 2 * math.pi)
         sweep = rng.uniform(0.6, 1.6)
         pts = [(cx + radius * math.cos(a0 + sweep * k / 7), cy + radius * math.sin(a0 + sweep * k / 7))
                for k in range(8)]
-        width = T.mm(rng.uniform(0.4, 0.9))
+        width = T.mm(rng.uniform(0.25, 0.5))
         stroke(rub_light if rng.random() < 0.5 else rub_dark, pts, [width] * 8, value=rng.uniform(0.3, 1.0))
     rub = T.blur(rub_light - rub_dark, 0.8)
+    # Tarnish: soft clouds 5-20 mm across (25-100 cycles on the 0.5 m tile), a little broken up at their edges.
+    tarnish = 0.5 + 0.5 * np.tanh(0.65 * (T.noise(20, 90, slope=1.7) + 0.15 * T.noise(80, 260, slope=0.5) - 0.25))
     patina = T.noise(40, 250, slope=0.6)
     pits = np.clip(T.convolve(T.impulses(0.00002), np.outer(np.hanning(4), np.hanning(4))), 0, 1)
     lin = to_lin(e["color"])[None, None, :] * np.ones((n, n, 1))
-    lin *= (1 + 0.03 * polish + 0.10 * hair + 0.12 * stray + 0.025 * rub - 0.45 * pits)[..., None]
+    lin *= (1 + 0.025 * polish + 0.05 * hair + 0.07 * stray + 0.02 * rub - 0.45 * pits)[..., None]
+    grey = (lin @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
+    dull = mix(lin, grey * np.array([1.0, 0.93, 0.74]), 0.4) * 0.74          # olive-brown, darker, greyer
+    lin = mix(lin, dull, tarnish)
     lin *= np.stack([1 - 0.012 * patina, 1 - 0.018 * patina, 1 - 0.03 * patina], axis=-1)
-    gloss = 0.03 * polish - 0.15 * hair - 0.18 * stray + 0.02 * rub - 0.015 * patina - 0.25 * pits
-    height = (0.000001 * polish - 0.000008 * hair - 0.000014 * stray - 0.00002 * pits)
+    gloss = (0.03 * polish - 0.10 * hair - 0.14 * stray + 0.02 * rub - 0.015 * patina - 0.25 * pits
+             - 0.16 * tarnish)
+    height = (0.000001 * polish - 0.000006 * hair - 0.00001 * stray - 0.00002 * pits)
+    return lin, gloss, height
+
+
+def steel(T, e):
+    """Hand-tool steel (hammer head, pliers, saw frame, screwdriver and file blades): forged, then ground and
+    filed bright, and polished further where the hand holds it. Fine grinding lines along the part, cross-file
+    marks in patches, a grey-blue oxide bloom in patches of a few millimetres to a couple of centimetres, and
+    specks of rust where it has stood damp. Nothing broader than a couple of centimetres."""
+    n = T.n
+    grind = T.noise(120, n / 2, slope=0.2, stretch=30, angle=0.0)
+    filed = T.noise(80, n / 3, slope=0.3, stretch=12, angle=0.9) * smoothstep(0.3, 1.2, T.noise(25, 80, slope=0.8))
+    oxide = smoothstep(-0.2, 1.6, T.noise(25, 100, slope=1.0) + 0.3 * T.noise(80, 260, slope=0.5))
+    specks = np.clip(T.blur(T.impulses(0.0004 * (0.3 + oxide)), 0.8) * 4.0, 0, 1)
+    lin = to_lin(e["color"])[None, None, :] * np.ones((n, n, 1))
+    lin *= (1 + 0.06 * grind + 0.04 * filed)[..., None]
+    lin = mix(lin, lin * np.array([0.62, 0.64, 0.70]), 0.8 * oxide)
+    lin = mix(lin, to_lin((0.32, 0.17, 0.09)), 0.8 * specks)
+    gloss = 0.04 * grind + 0.03 * filed - 0.12 * oxide - 0.3 * specks
+    height = 0.000004 * grind + 0.000003 * filed - 0.00002 * specks
+    return lin, gloss, height
+
+
+def felt(T, e):
+    """Pressed wool felt (the baize lining of the safe): a dense mat of short fibres with no weave, a fuzz of loose
+    fibre ends, and a faint mottle where the mat pressed thicker or wore thin, a few millimetres across."""
+    n = T.n
+    rng = T.rng
+    fibres = np.zeros((n, n))
+    for _ in range(int(n * n / 90)):
+        a = rng.uniform(0, math.pi)
+        L = T.mm(rng.uniform(1.0, 3.0))
+        cx, cy = rng.uniform(0, n), rng.uniform(0, n)
+        bend = rng.normal(0, 0.4)
+        pts = [(cx + math.cos(a + bend * t) * L * t, cy + math.sin(a + bend * t) * L * t) for t in (-0.5, 0, 0.5)]
+        stroke(fibres, pts, [0.4] * 3, value=rng.uniform(0.2, 1.0))
+    fibres = fibres - T.blur(fibres, 3)
+    mottle = T.noise(30, 150, slope=0.9)
+    lin = to_lin(e["color"])[None, None, :] * np.ones((n, n, 1))
+    lin *= (1 + 0.12 * fibres + 0.05 * mottle)[..., None]
+    gloss = 0.01 * fibres
+    height = 0.00003 * fibres + 0.00002 * mottle
     return lin, gloss, height
 
 
@@ -694,9 +743,9 @@ def paper(T, e):
         capsule(fibres, (cx - dx, cy - dy), (cx + dx, cy + dy), 0.35, 0.35, value=rng.uniform(-1, 1) * 0.5 + 0.5)
     fibres = fibres - T.blur(fibres, 3)
     cloud = T.noise(6, 60, slope=1.0)
-    chain = 0.5 + 0.5 * np.cos(2 * math.pi * T.u / (n / 20))      # chain lines 25 mm apart
+    chain = 0.5 + 0.5 * np.cos(2 * math.pi * T.u / T.mm(25))       # chain lines 25 mm apart
     chain = smoothstep(0.92, 1.0, chain)
-    laid = 0.5 + 0.5 * np.cos(2 * math.pi * T.v / (n / 400))     # laid lines ~1.25 mm
+    laid = 0.5 + 0.5 * np.cos(2 * math.pi * T.v / T.mm(1.25))      # laid lines ~1.25 mm
     fox_seed = T.impulses(0.0000035)
     fox = np.clip(T.convolve(fox_seed, np.outer(np.hanning(9), np.hanning(9))) * 1.6, 0, 1)
     fox = T.blur(fox, 1.0) * (0.7 + 0.3 * T.noise(30, 200, slope=0.5))
@@ -760,6 +809,380 @@ def coat(T, e):
     return lin, gloss, height
 
 
+# ---------- ink: the clockmaker's hand ----------
+
+def catmull(pts, steps=6):
+    """Points along a Catmull-Rom spline through `pts` (its ends included)."""
+    pts = np.asarray(pts, dtype=np.float64)
+    if len(pts) < 3:
+        t = np.linspace(0, 1, steps + 1)[:, None]
+        return pts[0] + (pts[-1] - pts[0]) * t
+    P = np.vstack([pts[0], pts, pts[-1]])
+    out = []
+    for i in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[i - 1], P[i], P[i + 1], P[i + 2]
+        for t in np.linspace(0, 1, steps, endpoint=False):
+            out.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
+                              + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+    out.append(P[-2])
+    return np.array(out)
+
+
+def pen(canvas, pts, width, value=1.0, steps=6):
+    """A steel-nib stroke through `pts` (pixels, (x, y)): smoothed, full width through its middle, thinner where the
+    nib lands and lifts. Max-composited into `canvas` (ink coverage)."""
+    path = catmull(pts, steps)
+    t = np.linspace(0, 1, len(path))
+    radii = 0.5 * width * (0.5 + 0.5 * np.sin(math.pi * t) ** 0.5)
+    stroke(canvas, [tuple(p) for p in path], list(radii), value)
+
+
+def _consonant(rng, box):
+    """A quick consonant inside `box` (x0, y0, x1, y1), cell units, y up: one to four strokes."""
+    x0, y0, x1, y1 = box
+    jit = 0.05
+
+    def P(u, v):
+        return (x0 + u * (x1 - x0) + rng.normal(0, jit), y0 + v * (y1 - y0) + rng.normal(0, jit))
+
+    def ring(cx, cy, rx, ry):
+        a0 = rng.uniform(0, 2 * math.pi)
+        return [P(cx + rx * math.cos(a0 + a), cy + ry * math.sin(a0 + a)) for a in np.linspace(0, 2.1 * math.pi, 9)]
+
+    kind = rng.integers(10)
+    return [
+        [[P(0.05, 0.9), P(0.9, 0.93), P(0.78, 0.45), P(0.45, 0.05)]],
+        [[P(0.1, 0.95), P(0.08, 0.12), P(0.95, 0.1)]],
+        [[P(0.1, 0.9), P(0.9, 0.93)], [P(0.12, 0.88), P(0.1, 0.12), P(0.92, 0.1)]],
+        [[P(0.08, 0.92), P(0.88, 0.94), P(0.85, 0.58), P(0.12, 0.52), P(0.1, 0.1), P(0.92, 0.08)]],
+        [[P(0.1, 0.9), P(0.12, 0.1)], [P(0.1, 0.9), P(0.9, 0.9), P(0.88, 0.12), P(0.12, 0.1)]],
+        [[P(0.55, 0.95), P(0.35, 0.5), P(0.05, 0.08)], [P(0.45, 0.6), P(0.95, 0.1)]],
+        [ring(0.5, 0.5, 0.42, 0.42)],
+        [[P(0.1, 0.9), P(0.9, 0.92)], [P(0.55, 0.9), P(0.3, 0.4), P(0.05, 0.08)], [P(0.45, 0.55), P(0.95, 0.1)]],
+        [[P(0.35, 1.0), P(0.65, 0.98)], [P(0.08, 0.78), P(0.92, 0.8)], ring(0.5, 0.32, 0.3, 0.26)],
+        [[P(0.1, 0.95), P(0.12, 0.1)], [P(0.9, 0.95), P(0.88, 0.1)], [P(0.1, 0.55), P(0.9, 0.55)],
+         [P(0.12, 0.1), P(0.9, 0.12)]],
+    ][kind]
+
+
+def pseudo_syllable(rng):
+    """Strokes of one syllable block in a fast hand, cell units (x 0..1, y 0..1 up): a consonant beside an upright
+    vowel or over a flat one, sometimes with a final consonant underneath. Random parts, not words; the notes'
+    real text is in the UI."""
+    strokes = []
+    final = rng.random() < 0.35
+    j = lambda: rng.normal(0, 0.04)
+    if rng.random() < 0.6:                                   # upright vowel at the right
+        top = 0.45 if final else 0.05
+        strokes += _consonant(rng, (0.0, top + 0.1, 0.56, 0.95))
+        x = rng.uniform(0.68, 0.8)
+        strokes.append([(x + j(), 1.0 + j()), (x + j(), top + j())])
+        tick = rng.integers(4)
+        ym = (1.0 + top) / 2
+        if tick == 1:
+            strokes.append([(x, ym + j()), (x + 0.22 + j(), ym + 0.02 + j())])
+        elif tick == 2:
+            strokes.append([(x - 0.2 + j(), ym + j()), (x, ym + 0.02 + j())])
+        elif tick == 3:
+            strokes.append([(x + 0.16 + j(), 1.02 + j()), (x + 0.16 + j(), top + 0.05 + j())])
+    else:                                                    # flat vowel underneath
+        top = 0.45 if final else 0.0
+        strokes += _consonant(rng, (0.18, top + 0.48 * (1 - top), 0.82, 1.0))
+        y = top + 0.4 * (1 - top)
+        strokes.append([(0.0 + j(), y + j()), (1.0 + j(), y + 0.03 + j())])
+        tick = rng.integers(3)
+        if tick == 1:
+            strokes.append([(0.5 + j(), y), (0.5 + j(), max(top, y - 0.25) + j())])
+        elif tick == 2:
+            strokes.append([(0.5 + j(), y + 0.2 + j()), (0.5 + j(), y)])
+    if final:
+        strokes += _consonant(rng, (0.12, 0.0, 0.88, 0.36))
+    return strokes
+
+
+# Hand-drawn '수리 대기' (obj.gear_jar: the lid reads '수리 대기'), cell units, y up: the strokes in writing order.
+LABEL_TEXT = "수리 대기"
+LABEL_GLYPHS = {
+    "수": [[(0.52, 0.95), (0.44, 0.78), (0.2, 0.55)], [(0.47, 0.74), (0.66, 0.62), (0.84, 0.54)],
+          [(0.06, 0.4), (0.5, 0.41), (0.94, 0.44)], [(0.5, 0.41), (0.5, 0.2), (0.48, 0.02)]],
+    "리": [[(0.08, 0.88), (0.5, 0.9), (0.54, 0.86), (0.52, 0.6), (0.16, 0.56), (0.13, 0.52), (0.12, 0.2),
+           (0.16, 0.16), (0.6, 0.16)], [(0.8, 0.97), (0.8, 0.5), (0.79, 0.02)]],
+    "대": [[(0.08, 0.82), (0.5, 0.84)], [(0.11, 0.8), (0.1, 0.24), (0.14, 0.2), (0.56, 0.2)],
+          [(0.68, 0.93), (0.68, 0.5), (0.67, 0.07)], [(0.68, 0.54), (0.82, 0.55)], [(0.86, 0.98), (0.86, 0.5),
+                                                                                 (0.85, 0.02)]],
+    "기": [[(0.08, 0.82), (0.5, 0.84), (0.56, 0.8), (0.5, 0.52), (0.28, 0.16)], [(0.8, 0.97), (0.8, 0.5),
+                                                                                 (0.79, 0.02)]],
+}
+
+
+def write(canvas, T, strokes, x_mm, y_mm, size_mm, width_mm, rng, slant=0.12, value=1.0, links=0.35):
+    """Ink `strokes` (cell units) into `canvas`: a cell of size_mm with its lower left at (x_mm, y_mm) on the
+    sheet, leaning by `slant`, with a little tremor; a few strokes run into the next with a hairline, as a
+    quick hand does."""
+    prev = None
+    for k, s_ in enumerate(strokes):
+        pts = [(T.mm(x_mm + (u + slant * v) * size_mm + rng.normal(0, 0.03)),
+                T.mm(y_mm + v * size_mm + rng.normal(0, 0.03))) for u, v in s_]
+        pen(canvas, pts, T.mm(width_mm), value * rng.uniform(0.85, 1.0))
+        if prev is not None and rng.random() < links:
+            pen(canvas, [prev, pts[0]], T.mm(width_mm * 0.35), value * 0.6, steps=2)
+        prev = pts[-1]
+
+
+def note(T, e):
+    """A sheet of the clockmaker's notes (one texture for note1..note4; the tile spans the 160 mm sheet's width,
+    the 120 mm depth runs to V 0.75). The yellowed laid paper of paper() under lines of a quick steel-nib hand in
+    faded iron-gall ink: block-shaped syllables, a ragged right edge, a short last line after a gap. Up close it is
+    a hand, not text: the parts are random, so nothing on the sheet can contradict what the UI shows; at game
+    distance it reads as faint lines of writing."""
+    rng = T.rng
+    lin, gloss, height = paper(T, e)
+    ink = np.zeros((T.n, T.n))
+    left, right, top, pitch, cell = 15.0, 146.0, 120.0 - 17.0, 8.2, 4.3
+    lines = [1.0, 0.97, 0.92, 0.99, 0.94, 0.62, None, 0.45]
+    y = top
+    for frac in lines:
+        if frac is None:
+            y -= pitch
+            continue
+        x = left + rng.uniform(0, 1.5)
+        stop = left + (right - left) * frac - rng.uniform(0, 4)
+        load = rng.uniform(0.85, 1.0)
+        while x < stop - cell:
+            for _ in range(rng.integers(2, 6)):
+                if x > stop - cell:
+                    break
+                size = cell * rng.uniform(0.85, 1.05)
+                write(ink, T, pseudo_syllable(rng), x, y + rng.normal(0, 0.15), size, 0.32, rng, value=load)
+                x += size * rng.uniform(0.95, 1.1)
+                load = max(0.55, load - rng.uniform(0.0, 0.04))      # the nib runs dry, then is dipped again
+            x += rng.uniform(1.8, 2.8)
+            if rng.random() < 0.3:
+                load = rng.uniform(0.85, 1.0)
+        y -= pitch
+    ink = np.clip(T.blur(ink, 0.45) * 1.1, 0, 1)
+    lin = mix(lin, to_lin((0.27, 0.2, 0.14)), 0.8 * ink)                  # iron-gall ink faded to brown
+    return lin, gloss + 0.03 * ink, height + 0.000002 * ink
+
+
+LABEL_SIZE = (52.0, 13.0)          # mm: the gear jar lid's plain band (gear_jar.py LABEL); the tile spans its length
+
+
+def jar_label(T, e):
+    """The paper label on the gear jar's lid (LABEL_SIZE; the tile spans its length, V runs to 0.25): a gummed
+    stationer's label with a printed rule, '수리 대기' written across it in the clockmaker's hand, its edges
+    darkened by handling."""
+    rng = T.rng
+    lin, gloss, height = paper(T, e)
+    w, h = LABEL_SIZE
+    xm, ym = T.u * T.px * 1000, T.v * T.px * 1000           # mm
+    edge = np.minimum.reduce([xm, w - xm, ym, h - ym])
+    rule = np.clip(1 - np.abs(edge - 1.2) / 0.18, 0, 1) * (ym <= h)
+    ink = np.zeros((T.n, T.n))
+    size, gap, space = 8.4, 0.9, 2.6
+    x = (w - (4 * size + 2 * gap + space)) / 2
+    for ch in LABEL_TEXT:
+        if ch == " ":
+            x += space - gap
+            continue
+        write(ink, T, LABEL_GLYPHS[ch], x, (h - size) / 2 + rng.normal(0, 0.15), size, 0.5, rng, slant=0.08,
+              links=0.0)
+        x += size + gap
+    ink = np.clip(T.blur(ink, 0.5) * 1.1, 0, 1)
+    on_label = ym <= h                                      # the tile is square; the label uses its lower 16 mm
+    handled = np.exp(-np.maximum(edge, 0) / 2.5) * (0.6 + 0.4 * T.noise(8, 60, slope=0.6)) * on_label
+    lin = mix(lin, to_lin((0.42, 0.33, 0.22)), np.clip(0.35 * handled, 0, 1))
+    lin = mix(lin, to_lin((0.30, 0.36, 0.46)), 0.8 * rule)
+    lin = mix(lin, to_lin((0.17, 0.12, 0.085)), 0.9 * ink)
+    return lin, gloss + 0.03 * ink, height + 0.000002 * ink
+
+
+# ---------- aging decals ----------
+
+class Sheet:
+    """Fields on an h x w pixel rectangle spanning w_m x h_m metres: a decal region, which does not tile. Arrays
+    are [row, col], row 0 at the region's V = 0; x, y are each pixel's position in metres."""
+
+    def __init__(self, h, w, w_m, h_m, rng):
+        self.h, self.w, self.w_m, self.h_m, self.rng = h, w, w_m, h_m, rng
+        rows, cols = np.mgrid[0:h, 0:w].astype(np.float64) + 0.5
+        self.y, self.x = rows / h * h_m, cols / w * w_m
+        self.fy = np.fft.fftfreq(h, d=h_m / h)[:, None]            # cycles per metre
+        self.fx = np.fft.fftfreq(w, d=w_m / w)[None, :]
+
+    def noise(self, longest, shortest, slope=1.0, stretch=1.0, angle=0.0):
+        """Unit-std noise with features from `shortest` to `longest` metres; stretch > 1 elongates them along
+        `angle` (0 = along x)."""
+        c, s = math.cos(angle), math.sin(angle)
+        a = self.fx * c + self.fy * s
+        b = -self.fx * s + self.fy * c
+        f = np.sqrt((a * stretch) ** 2 + b ** 2)
+        fmin, fmax = 1 / longest, 1 / shortest
+        win = smoothstep(fmin * 0.6, fmin, f) * (1 - smoothstep(fmax, fmax * 1.5, f))
+        amp = win / np.maximum(f, fmin * 0.5) ** slope
+        out = np.fft.ifft2(np.fft.fft2(self.rng.standard_normal((self.h, self.w))) * amp).real
+        out -= out.mean()
+        sd = out.std()
+        return out / sd if sd > 0 else out
+
+    def mm_px(self, value):
+        """Millimetres to pixels along x and along y."""
+        return value / 1000 * self.w / self.w_m, value / 1000 * self.h / self.h_m
+
+
+def over(rgb, alpha, colour, cover):
+    """Composite a layer of `colour` (sRGB, or a per-pixel linear array) with coverage `cover` over (rgb, alpha)."""
+    c = to_lin(colour) if np.ndim(colour) == 1 else colour
+    a = np.clip(cover, 0, 1)
+    out_a = alpha + a * (1 - alpha)
+    w = np.where(out_a > 1e-6, a / np.maximum(out_a, 1e-6), 1.0)[..., None]     # bare pixels take the colour too,
+    # so filtering at a decal's fading margin blends toward its own colour, not black
+    return rgb * (1 - w) + c * w, out_a
+
+
+def _top(S):
+    """Under the cornice: lamp smoke and dust settle on the upper wall, a yellow-brown browning thickest at the
+    cornice, its lower limit wandering; mottled where the air ran."""
+    t = S.y / S.h_m
+    limit = 0.04 + 0.25 * (0.5 + 0.5 * np.tanh(S.noise(3.0, 0.4, slope=1.0)))
+    fade = np.clip((t - limit) / np.maximum(1 - limit, 0.05), 0, 1) ** 1.25
+    mottle = 0.75 + 0.25 * np.tanh(S.noise(0.6, 0.04, slope=0.9))
+    cover = 0.6 * fade * mottle
+    tone = 0.5 + 0.5 * np.tanh(S.noise(4.0, 0.5, slope=1.0))
+    colour = to_lin((0.24, 0.18, 0.10)) + (to_lin((0.36, 0.26, 0.12)) - to_lin((0.24, 0.18, 0.10))) * tone[..., None]
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), colour, cover)
+
+
+def _low(S):
+    """Above the dado rail: the line where hands, chair backs and shoulders have rubbed for years, darkest just
+    above the rail, with wider smudges here and there."""
+    rng = S.rng
+    band = 0.3 * np.exp(-S.y / (0.07 * (1 + 0.35 * np.tanh(S.noise(2.0, 0.3)))))
+    smudge = np.zeros((S.h, S.w))
+    for _ in range(int(S.w_m * 1.2)):
+        cx, cy = rng.uniform(0, S.w_m), rng.uniform(0.02, 0.16)
+        rx, ry = rng.uniform(0.08, 0.3), rng.uniform(0.03, 0.12)
+        smudge = np.maximum(smudge, rng.uniform(0.06, 0.14) * np.exp(-((S.x - cx) / rx) ** 2 - ((S.y - cy) / ry) ** 2))
+    cover = (band + smudge) * (0.75 + 0.25 * np.tanh(S.noise(0.4, 0.03, slope=0.8)))
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.17, 0.13, 0.09), cover)
+
+
+def _corner(S):
+    """A room corner (x = 0 at the corner): dust and smoke gather where two walls meet, a few centimetres wide,
+    heaviest under the cornice and just above the dado rail."""
+    width = 0.06 + 0.05 * (0.5 + 0.5 * np.tanh(S.noise(1.0, 0.15, slope=1.0, stretch=4, angle=math.pi / 2)))
+    weight = 0.55 + 0.45 * smoothstep(S.h_m - 0.45, S.h_m, S.y) + 0.25 * (1 - smoothstep(0, 0.25, S.y))
+    cover = 0.5 * np.exp(-S.x / width) * weight * (0.75 + 0.25 * np.tanh(S.noise(0.3, 0.02, slope=0.8)))
+    cover *= 1 - smoothstep(0.75 * S.w_m, S.w_m, S.x)
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.17, 0.145, 0.115), cover)
+
+
+def _plume(S):
+    """Above a lamp (x centred, y = 0 just above it): the dust and smoke that its heat carries up the wall, a narrow
+    smudge widening upward in streaks, thickest a hand above the lamp, spreading under the cornice."""
+    t = S.y / S.h_m
+    wander = 0.025 * S.noise(1.0, 0.2, slope=1.0)
+    sigma = 0.05 + 0.2 * t ** 0.85 + 0.12 * smoothstep(0.82, 1.0, t)
+    across = (S.x - S.w_m / 2 - wander) / sigma
+    strength = 0.62 * smoothstep(0.0, 0.08, t) * (1 - 0.35 * t) + 0.12 * smoothstep(0.85, 1.0, t)
+    streaks = 0.82 + 0.18 * np.tanh(S.noise(0.4, 0.03, slope=1.0, stretch=3, angle=math.pi / 2))
+    cover = strength * np.exp(-across ** 2) * streaks
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.075, 0.065, 0.058), cover)
+
+
+def _ceiling_soot(S):
+    """On the ceiling above a lamp (y = 1 at the cornice): the plume spreads out from the wall, fading."""
+    d = np.hypot((S.x - S.w_m / 2) / (0.42 * S.w_m), (S.h_m - S.y) / (0.75 * S.h_m))
+    edge = d * (1 + 0.15 * S.noise(0.5, 0.05, slope=1.0))
+    cover = 0.4 * np.clip(1 - edge, 0, 1) ** 1.2 * (0.9 + 0.1 * np.tanh(S.noise(0.3, 0.04, slope=1.2)))
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.08, 0.07, 0.062), cover)
+
+
+def _skirting(S):
+    """The skirting's face (y = 0 on the floor): black heel and furniture scuffs, mostly low and along the board,
+    pale scrapes where the dark finish is chipped to the wood, and grime thickest at the floor."""
+    rng = S.rng
+    sx, sy = S.mm_px(1.0)
+    rgb, alpha = over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.11, 0.09, 0.07),
+                      0.10 * np.exp(-S.y / 0.03) * (0.7 + 0.3 * np.tanh(S.noise(0.5, 0.03))))
+    for colour, count, length, thick, opacity in (((0.05, 0.045, 0.04), 70, (20, 90), (1.5, 5), (0.15, 0.45)),
+                                                  ((0.40, 0.30, 0.20), 30, (8, 45), (0.6, 1.4), (0.3, 0.5))):
+        layer = np.zeros((S.h, S.w))
+        for _ in range(int(count * S.w_m / 6)):
+            L, th = rng.uniform(*length), rng.uniform(*thick)
+            a = rng.normal(0, 0.18)
+            cx, cy = rng.uniform(0, S.w_m * 1000), min(abs(rng.normal(0, 45)) + 3, 140)
+            pts = [((cx + math.cos(a) * L * k) * sx, (cy + math.sin(a) * L * k + rng.normal(0, th * 0.2)) * sy)
+                   for k in np.linspace(-0.5, 0.5, 5)]
+            radii = [th / 2 * sy * f for f in (0.3, 0.9, 1.0, 0.8, 0.2)]
+            stroke(layer, pts, radii, value=rng.uniform(*opacity))
+        rgb, alpha = over(rgb, alpha, colour, layer)
+    return rgb, alpha
+
+
+def _floor_edge(S):
+    """The floor along the skirting (y = 0 at the skirting): grey dust packed against it, a few centimetres wide,
+    gathering in fluff here and there."""
+    rng = S.rng
+    reach = 0.032 * (1 + 0.5 * np.tanh(S.noise(1.0, 0.1)))
+    cover = 0.45 * np.exp(-S.y / reach)
+    fluff = np.zeros((S.h, S.w))
+    for _ in range(int(S.w_m * 3)):
+        cx, cy = rng.uniform(0, S.w_m), rng.uniform(0.0, 0.025)
+        r = rng.uniform(0.006, 0.02)
+        fluff = np.maximum(fluff, rng.uniform(0.15, 0.35) * np.exp(-((S.x - cx) ** 2 + (S.y - cy) ** 2) / r ** 2))
+    cover = np.minimum(cover + fluff, 0.5) * (0.8 + 0.2 * np.tanh(S.noise(0.2, 0.01, slope=0.8)))
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.27, 0.25, 0.22), cover)
+
+
+def _wear(S):
+    """A worn path on the floor: where feet pass and stand, the wax and finish are worn off and the boards are
+    paler, greyer and duller, in streaks along the boards (x); the patch fades out over its last third."""
+    d = np.hypot((S.x - S.w_m / 2) / (S.w_m / 2), (S.y - S.h_m / 2) / (S.h_m / 2))
+    d = d * (1 + 0.12 * S.noise(0.8, 0.1, slope=1.0))
+    streaks = 0.65 + 0.35 * np.tanh(S.noise(1.0, 0.01, slope=0.5, stretch=10))
+    cover = 0.36 * smoothstep(1.0, 0.35, d) * streaks
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.33, 0.265, 0.19), cover)
+
+
+def _oil(S):
+    """An oil stain on cloth: soaked darker in an irregular blot with a darker tide line at its rim, a few drops
+    beside it."""
+    rng = S.rng
+    cx, cy = S.w_m / 2, S.h_m / 2
+    ang = np.arctan2(S.y - cy, S.x - cx)
+    rim = 0.3 * S.w_m * (1 + sum(rng.uniform(0.04, 0.12) * np.cos(k * ang + rng.uniform(0, 6.3)) for k in (2, 3, 5)))
+    d = np.hypot(S.x - cx, S.y - cy) / rim
+    body = smoothstep(1.0, 0.85, d)
+    tide = np.exp(-((d - 0.93) / 0.06) ** 2)
+    drops = np.zeros((S.h, S.w))
+    for _ in range(rng.integers(2, 5)):
+        a, r = rng.uniform(0, 2 * math.pi), rng.uniform(1.1, 1.45)
+        px, py = cx + math.cos(a) * r * 0.3 * S.w_m, cy + math.sin(a) * r * 0.3 * S.w_m
+        s = rng.uniform(0.004, 0.009)
+        drops = np.maximum(drops, smoothstep(1.0, 0.7, np.hypot(S.x - px, S.y - py) / s))
+    cover = np.minimum(0.6 * body + 0.2 * tide + 0.55 * drops, 0.78) * (0.88 + 0.12 * np.tanh(S.noise(0.05, 0.004)))
+    cover *= 1 - smoothstep(0.42 * S.w_m, 0.5 * S.w_m, np.maximum(np.abs(S.x - cx), np.abs(S.y - cy)))
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.05, 0.045, 0.035), cover)
+
+
+AGING_DRAW = {"top": _top, "low": _low, "corner": _corner, "plume": _plume, "ceiling_soot": _ceiling_soot,
+              "skirting": _skirting, "floor_edge": _floor_edge, "wear": _wear, "oil": _oil}
+
+
+def aging(T, e):
+    """The aging decal atlas: every region of kit.AGING drawn at its real size (props map into them with kit.aging_uv). RGB is the
+    decal's colour, alpha its coverage; outside the regions alpha is 0. Returns (linear rgb, coverage, None)."""
+    n = T.n
+    rgb, alpha = np.zeros((n, n, 3)), np.zeros((n, n))
+    for name, (x0, y0, x1, y1, w_m, h_m) in kit.AGING.items():
+        S = Sheet(y1 - y0, x1 - x0, w_m, h_m, T.rng)
+        draw = AGING_DRAW[name.rstrip("0123456789")]
+        r, a = draw(S)
+        rgb[y0:y1, x0:x1], alpha[y0:y1, x0:x1] = r, a
+    return rgb, alpha, None
+
+
 def leather_height(T):
     """Bookbinding goatskin: irregular pebble grain with creases between, and a few long flex wrinkles."""
     warp = (T.mm(0.6) * T.noise(8, 40), T.mm(0.6) * T.noise(8, 40))
@@ -773,7 +1196,10 @@ def leather_height(T):
 GENERATORS = {"walnut": walnut, "dark_walnut": dark_walnut, "ebony": ebony, "floor": floor,
               "wallpaper": wallpaper, "ceiling": ceiling, "brass": brass, "iron": iron, "paper": paper,
               "cream": cream, "coat": coat}
-SEEDS = {name: 1879 + i for i, name in enumerate(sorted(GENERATORS) + [LEATHER])}
+# Added after the first bake: seeded after it, so the earlier maps keep their seeds (and pixels).
+LATER = {"steel": steel, "felt": felt, "note": note, "jar_label": jar_label, "aging": aging}
+SEEDS = {name: 1879 + i for i, name in enumerate(sorted(GENERATORS) + [LEATHER] + list(LATER))}
+GENERATORS.update(LATER)
 
 
 # ---------- files ----------
@@ -827,6 +1253,14 @@ def bake(name, sheets=False):
     if name == LEATHER:
         height = leather_height(T)
         lin = None
+    elif kit.is_decal(entry):
+        # A decal: its own colours (not graded to the table's), coverage in alpha, no normal map of its own.
+        lin, cover, _ = GENERATORS[name](T, entry)
+        rgba = np.concatenate([quantize(to_srgb(lin), T.rng), quantize(cover, T.rng)[..., None]], axis=-1)
+        write_png(os.path.join(kit.KIT_TEXTURES_DIR, name + "_albedo.png"), rgba)
+        report["max_alpha"] = round(float(rgba[..., 3].max() / 255), 4)
+        print("baked", report)
+        return report
     else:
         lin, gloss, height = GENERATORS[name](T, entry)
         lin = grade(lin, entry["color"])

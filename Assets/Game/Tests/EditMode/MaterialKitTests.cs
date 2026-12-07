@@ -25,10 +25,11 @@ namespace Workshop.Tests
         [TearDown]
         public void TearDown() => AssetDatabase.DeleteAsset(Temp);
 
-        static string Row(string name, bool maps = false, bool transparent = false, string normal = "") =>
+        static string Row(string name, bool maps = false, bool transparent = false, string normal = "", float alpha = 0.2f) =>
             "{\"name\":\"" + name + "\",\"color\":[0.5,0.5,0.5],\"metallic\":0.35,\"smoothness\":0.55,\"maps\":" +
             (maps ? "true" : "false") + ",\"emission\":[0,0,0],\"shadows\":true,\"transparent\":" +
-            (transparent ? "true" : "false") + ",\"texture\":\"\",\"cutout\":false,\"normal\":\"" + normal + "\"}";
+            (transparent ? "true,\"alpha\":" + alpha.ToString(System.Globalization.CultureInfo.InvariantCulture) : "false") +
+            ",\"texture\":\"\",\"cutout\":false,\"normal\":\"" + normal + "\"}";
 
         static void WriteTable(params string[] rows) =>
             File.WriteAllText(TablePath, "{\"materials\":[" + string.Join(",", rows) + "]}");
@@ -79,6 +80,7 @@ namespace Workshop.Tests
         static string FullTable() =>
             "{\"materials\":[" + string.Join(",",
                 Row("walnut", maps: true), Row("brass"), Row("clear_glass", transparent: true),
+                Row("aging", maps: true, transparent: true, alpha: 1f),
                 Row("bulb").Replace("\"emission\":[0,0,0]", "\"emission\":[1.5,0.9,0.4]"),
                 Row("symbol_star").Replace("\"texture\":\"\"", "\"texture\":\"symbol_star\"")
                     .Replace("\"cutout\":false", "\"cutout\":true,\"emission_map\":true"),
@@ -153,8 +155,9 @@ namespace Workshop.Tests
             WritePng($"{KitDir}/walnut_albedo.png");
             WritePng($"{KitDir}/walnut_normal.png");
             WritePng($"{KitDir}/leather_normal.png");
+            WritePng($"{KitDir}/aging_albedo.png");
             ApplyOverExisting();
-            foreach (var name in new[] { "walnut", "brass", "clear_glass", "bulb", "symbol_star", "book_red" })
+            foreach (var name in new[] { "walnut", "brass", "clear_glass", "aging", "bulb", "symbol_star", "book_red" })
             {
                 var mat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/{name}.mat");
                 var before = Serialized(mat);
@@ -233,6 +236,77 @@ namespace Workshop.Tests
         {
             WriteTable(Row("clear_glass", transparent: true));
             Assert.GreaterOrEqual(Apply("clear_glass").renderQueue, 3000);
+        }
+
+        /// <summary>
+        /// Clear glass: the table's alpha is the coverage of its diffuse part only. URP's "preserve specular" blending
+        /// keeps the highlight at full strength, so a low alpha reads as clear glass with a highlight, not as a milky veil.
+        /// </summary>
+        [Test]
+        public void Apply_Transparent_TakesItsAlphaFromTheTable_AndKeepsItsHighlight()
+        {
+            WriteTable(Row("clear_glass", transparent: true, alpha: 0.12f));
+            ApplyOverExisting();
+            var mat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/clear_glass.mat");
+            Assert.AreEqual(0.12f, mat.GetColor("_BaseColor").a, 1e-4f);
+            Assert.AreEqual(1f, mat.GetFloat("_BlendModePreserveSpecular"));
+            Assert.IsTrue(mat.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"), "the highlight is not scaled by alpha");
+        }
+
+        [Test]
+        public void Apply_Transparent_WithoutAnAlpha_Throws()
+        {
+            WriteTable(Row("clear_glass", transparent: true).Replace(",\"alpha\":0.2", ""));
+            Assert.Throws<System.InvalidOperationException>(() => MaterialKit.Apply(TablePath, KitDir, MatDir));
+        }
+
+        /// <summary>
+        /// A transparent entry with maps is a decal (grime, wear, stains laid over a surface): the baked albedo's alpha is
+        /// its coverage, its smoothness is the table's, and all of its shading (highlight included) fades with the
+        /// coverage, so a decal's transparent margin leaves the surface under it untouched.
+        /// </summary>
+        [Test]
+        public void Apply_TransparentWithMaps_IsADecal()
+        {
+            WriteTable(Row("aging", maps: true, transparent: true, alpha: 1f));
+            WritePng($"{KitDir}/aging_albedo.png");
+            ApplyOverExisting();
+            var mat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/aging.mat");
+            Assert.IsNotNull(mat.GetTexture("_BaseMap"));
+            Assert.AreEqual(new Color(1f, 1f, 1f, 1f), mat.GetColor("_BaseColor"));
+            Assert.AreEqual(0.55f, mat.GetFloat("_Smoothness"), 1e-4f, "the albedo's alpha is coverage, not smoothness");
+            Assert.IsFalse(mat.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"));
+            Assert.AreEqual(0f, mat.GetFloat("_BlendModePreserveSpecular"));
+            Assert.IsFalse(mat.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"), "a decal's highlight fades with its coverage");
+            Assert.AreEqual(3000, mat.renderQueue);
+            Assert.IsNull(mat.GetTexture("_BumpMap"), "a decal without a baked normal keeps the surface's own");
+        }
+
+        /// <summary>A surface that gives light (bulb, lantern glass, the dawn glow) takes no shadows: the light sits
+        /// in or behind it, and a shadow on a glow reads as a dark shape on the light itself.</summary>
+        [Test]
+        public void Apply_EmissiveMaterials_ReceiveNoShadows()
+        {
+            WriteTable(Row("cream"), Row("bulb").Replace("\"emission\":[0,0,0]", "\"emission\":[1.5,0.9,0.4]"));
+            ApplyOverExisting();
+            var bulb = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/bulb.mat");
+            var cream = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/cream.mat");
+            Assert.IsTrue(bulb.IsKeywordEnabled("_RECEIVE_SHADOWS_OFF"));
+            Assert.AreEqual(0f, bulb.GetFloat("_ReceiveShadows"));
+            Assert.IsFalse(cream.IsKeywordEnabled("_RECEIVE_SHADOWS_OFF"));
+        }
+
+        /// <summary>
+        /// The dawn glow (window board gaps, the open doorway) is light only: a black base colour, so room lights and
+        /// their shadows add nothing to it (the sconce threw the door keep's shadow across the doorway), and an
+        /// emission below 1 in every channel, so the tonemapped glow keeps its tint instead of clipping.
+        /// </summary>
+        [Test]
+        public void Table_DawnGlow_IsEmissionOnly_AndBelowClipping()
+        {
+            var glow = MaterialKit.Load()["dawn_glow"];
+            Assert.AreEqual(new[] { 0f, 0f, 0f }, glow.color);
+            Assert.IsTrue(glow.emission.All(c => c > 0f && c < 1f), string.Join(", ", glow.emission));
         }
 
         [Test]
