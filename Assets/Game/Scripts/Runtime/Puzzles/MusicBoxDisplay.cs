@@ -63,7 +63,8 @@ namespace Workshop.Puzzles
             playing = null;
         }
 
-        void SetLit(int symbol, bool lit)
+        /// <summary>Lights or darkens one symbol (index into <see cref="Symbols.All"/>); ViewCapture's tune shot uses it too.</summary>
+        public void SetLit(int symbol, bool lit)
         {
             if (symbol >= symbolLamps.Length || symbolLamps[symbol] == null)
                 return;

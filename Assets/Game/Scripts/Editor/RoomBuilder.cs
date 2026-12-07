@@ -51,6 +51,9 @@ namespace Workshop.EditorTools
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var builder = new Builder(new ArtKit(options.ArtRoot, options.RebuildPlaceholders));
             builder.Run();
+            // RoomArt's placeholder materials share their names with the kit and rebuildPlaceholders rewrites them;
+            // the table always wins, so it runs after every material the build made.
+            MaterialKit.Apply(MaterialKit.TablePath, MaterialKit.DefaultKitDir, $"{options.ArtRoot}/Materials");
 
             Directory.CreateDirectory(Path.GetDirectoryName(options.ScenePath));
             EditorSceneManager.SaveScene(scene, options.ScenePath);
@@ -214,8 +217,9 @@ namespace Workshop.EditorTools
                 dial.solvedText = ContentBuilder.Text("obj.clock_solved");
                 dial.hourHand = Part(ArtOf(clock), "HourHand");
                 dial.minuteHand = Part(ArtOf(clock), "MinuteHand");
-                Hand(dial, dial.hourHand, true);
-                Hand(dial, dial.minuteHand, false);
+                bool placeholderHands = IsPlaceholder(ArtOf(clock));
+                Hand(dial, dial.hourHand, true, placeholderHands);
+                Hand(dial, dial.minuteHand, false, placeholderHands);
                 // Pose the hands at the stopped time so the scene reads correctly before play.
                 if (dial.hourHand != null) dial.hourHand.localRotation = Quaternion.Euler(0, 0, -(dial.startHour + dial.startMinute / 60f) * 30f);
                 if (dial.minuteHand != null) dial.minuteHand.localRotation = Quaternion.Euler(0, 0, -dial.startMinute * 6f);
@@ -228,15 +232,22 @@ namespace Workshop.EditorTools
                 Prop(north, "sconce", new Vector3(0f, 1.95f, 0), art.Sconce);
             }
 
-            static void Hand(DialPuzzle dial, Transform hand, bool isHour)
+            static void Hand(DialPuzzle dial, Transform hand, bool isHour, bool placeholder)
             {
                 if (hand == null) return;
                 var dialHand = Add<DialHand>(hand.gameObject, "obj.clock_solved");
                 dialHand.owner = dial;
                 dialHand.isHourHand = isHour;
-                // Thin blades are hard to hit; widen their click area without changing the look.
-                foreach (var box in hand.GetComponentsInChildren<BoxCollider>())
-                    box.size = new Vector3(isHour ? 2.5f : 3.5f, 1.1f, 2f);
+                // The Sconce grazes the dial from 1.3 m to its left, where a shadow-map texel smears across centimetres:
+                // the hands' shadow came out stair-stepped over the 7:40 clue. (The dial itself takes no shadows:
+                // clock_face's receive_shadows_off in materials.json.)
+                foreach (var blade in hand.GetComponentsInChildren<Renderer>(true))
+                    blade.shadowCastingMode = ShadowCastingMode.Off;
+                // Placeholder blades are thin primitives whose unit boxes are hard to hit; widen them (in the
+                // blade's scale) without changing the look. Model hands bring generous COL_ boxes of their own.
+                if (placeholder)
+                    foreach (var box in hand.GetComponentsInChildren<BoxCollider>())
+                        box.size = new Vector3(isHour ? 2.5f : 3.5f, 1.1f, 2f);
             }
 
             void EastWall()
@@ -287,10 +298,14 @@ namespace Workshop.EditorTools
 
                 Add<Examinable>(Prop(bench.transform, "pocket_watch", new Vector3(-0.28f, 0.93f, -0.42f), art.PocketWatch, new Vector3(0, 20, 0)), "obj.desk");
 
-                var lamp = Prop(bench.transform, "desk_lamp", new Vector3(-0.74f, 0.93f, -0.2f), art.DeskLamp, new Vector3(0, -15, 0));
+                // Turned so the shade faces the work area (pocket watch, music box, note3) from the bench's left end.
+                var lamp = Prop(bench.transform, "desk_lamp", new Vector3(-0.74f, 0.93f, -0.2f), art.DeskLamp, new Vector3(0, -70, 0));
                 Add<Examinable>(lamp, "obj.lamp");
-                var lampLight = Spot("DeskLamp", lamp.transform, new Vector3(0, 0.4f, -0.26f), new Color(1f, 0.7f, 0.42f), 4.5f, 3.2f, 80f);
-                lampLight.transform.LookAt(bench.transform.TransformPoint(new Vector3(-0.05f, 0.9f, -0.5f)));
+                // Out of the shade, along its axis: desk_lamp.py points it 35° forward of straight down (AIM). The wide
+                // reflector shade passes a broad cone, which reaches the music box at the far side of the pool.
+                var lampLight = Spot("DeskLamp", lamp.transform, new Vector3(0, 0.4f, -0.26f), new Color(1f, 0.7f, 0.42f), 4f, 3.2f, 100f);
+                float aim = 35f * Mathf.Deg2Rad;
+                lampLight.transform.localRotation = Quaternion.LookRotation(new Vector3(0, -Mathf.Cos(aim), -Mathf.Sin(aim)));
 
                 var box = Prop(bench.transform, "music_box", new Vector3(0.12f, 0.93f, -0.42f), art.MusicBox, new Vector3(0, -8, 0));
                 var music = Add<ItemUseTarget>(box, "obj.musicbox");
@@ -302,7 +317,7 @@ namespace Workshop.EditorTools
                 music.successText = ContentBuilder.Text("obj.musicbox_play");
                 var display = box.AddComponent<MusicBoxDisplay>();
                 display.symbolLamps = Enumerable.Range(0, 4)
-                    .Select(i => Part(ArtOf(box), "Lamp" + i)?.GetComponent<Renderer>()).ToArray();
+                    .Select(i => SymbolDecal(Part(ArtOf(box), "Lamp" + i))).ToArray();
                 UnityEventTools.AddPersistentListener(music.onSuccess, display.Play);
                 var insertedCrank = Part(ArtOf(box), "Crank");
                 if (insertedCrank != null)
@@ -312,6 +327,13 @@ namespace Workshop.EditorTools
 
                 PickupProp(south, "note1", new Vector3(-0.8f, 0f, -1.15f), art.Note, new Vector3(0, 28, 0));
             }
+
+            /// <summary>The renderer showing a lamp's symbol (a symbol_* material): the part itself on placeholder art,
+            /// its decal mesh on model art, where parts are empties holding meshes. Only the decal takes the glow and
+            /// is kept out of the hover highlight.</summary>
+            static Renderer SymbolDecal(Transform lamp) =>
+                lamp == null ? null : lamp.GetComponentsInChildren<Renderer>(true)
+                    .FirstOrDefault(r => r.sharedMaterials.Any(m => m != null && m.name.StartsWith("symbol_")));
 
             void WestWall()
             {
@@ -362,8 +384,11 @@ namespace Workshop.EditorTools
 
                 var window = Prop(west, "window", new Vector3(1.45f, 1.75f, 0), art.Window);
                 Add<Examinable>(window, "obj.window");
-                var dawn = Spot("Dawn", window.transform, new Vector3(0, 0, -0.15f), new Color(0.7f, 0.8f, 1f), 7f, 8f, 40f);
-                dawn.transform.LookAt(west.TransformPoint(new Vector3(0.3f, 0.35f, -0.7f))); // falls across the safe door
+                // Pale, not saturated: dawn through old glass. It pools on the floor below the window and grazes the safe's
+                // right side; the safe's opened door (swung out to the left) stays outside the cone, so its inner face
+                // is not washed flat blue.
+                var dawn = Spot("Dawn", window.transform, new Vector3(0, 0, -0.15f), new Color(0.8f, 0.86f, 0.97f), 4.5f, 8f, 40f);
+                dawn.transform.LookAt(west.TransformPoint(new Vector3(0.8f, 0.1f, -1.0f)));
             }
 
             // ---------- light ----------
@@ -371,8 +396,9 @@ namespace Workshop.EditorTools
             void Lighting()
             {
                 Point("Fill", lights, new Vector3(0, 2.6f, 0), new Color(1f, 0.82f, 0.64f), 2.2f, 10f, LightShadows.None);
-                // Placed out from the wall so the paper next to the sconce does not blow out.
-                Point("Sconce", north, new Vector3(0, 1.9f, -0.7f), new Color(1f, 0.72f, 0.45f), 2.2f, 5f, LightShadows.Soft);
+                // Placed out from the wall so the paper next to the sconce does not blow out. Its range reaches across the
+                // room (8 m, not 5), so the far walls and the opened safe's interior keep some of its warm light.
+                Point("Sconce", north, new Vector3(0, 1.9f, -0.7f), new Color(1f, 0.72f, 0.45f), 2.2f, 8f, LightShadows.Soft);
                 // A picture light over the shelf: the books' emblems must be readable from the close-up.
                 var shelfLight = Spot("ShelfLamp", east, new Vector3(0, 2.75f, -1.3f), new Color(1f, 0.82f, 0.62f), 3.5f, 6f, 60f);
                 shelfLight.transform.LookAt(east.TransformPoint(new Vector3(0, 1.05f, -0.2f)));
@@ -412,8 +438,10 @@ namespace Workshop.EditorTools
                 Wall("wall_e", east, "wall_n", "wall_s");
                 Wall("wall_s", south, "wall_e", "wall_w");
                 Wall("wall_w", west, "wall_s", "wall_n");
-                Zoom("zoom_clock", "wall_n", north, new Vector3(1.3f, 1.68f, -1.5f), 0f, 46f);
-                Zoom("zoom_shelf", "wall_e", east, new Vector3(0f, 1.15f, -2.3f), 11f, 46f);
+                // Far enough back for the whole case, cornice to base, and so the dial and, once the clock opens, the crank.
+                Zoom("zoom_clock", "wall_n", north, new Vector3(1.3f, 1.63f, -2.0f), 0f, 46f);
+                // Pitched so the frame holds the gear jar (clicked from here) above the clue books and the key below them.
+                Zoom("zoom_shelf", "wall_e", east, new Vector3(0f, 1.15f, -2.3f), 6f, 46f);
                 Zoom("zoom_desk", "wall_s", south, new Vector3(0f, 1.78f, -1.75f), 34f, 50f);
                 Zoom("zoom_painting", "wall_w", west, new Vector3(-1.3f, 1.65f, -1.05f), 0f, 45f);
                 Zoom("zoom_safe", "wall_w", west, new Vector3(0.3f, 0.72f, -1.55f), 13f, 42f);

@@ -3,13 +3,33 @@ using System.IO;
 using System.Linq;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using Workshop.Interaction;
+using Workshop.Puzzles;
 using Workshop.View;
 
 namespace Workshop.EditorTools
 {
-    /// <summary>Renders every view of the room scene to PNG, for reviewing the generated art without opening the editor.</summary>
+    /// <summary>Renders every view of the room scene to PNG, for reviewing the generated art without opening the editor,
+    /// then the <see cref="OpenShots"/>, then the tune shot: <see cref="TuneShot"/>.png, the desk close-up as the music
+    /// box plays, with the crank inserted and the tune's first symbol lit by MusicBoxDisplay itself. Every run writes
+    /// them; nothing is saved to the scene.</summary>
     public static class ViewCapture
     {
+        public const string TuneShot = "zoom_desk_tune";
+        const string TuneView = "zoom_desk";
+
+        /// <summary>Each container's close-up again with its puzzle's flag set, and the north wall with the door swung
+        /// open as the ending shows it: the part at its FlagMotion open pose and the items its FlagVisibility reveals
+        /// shown, as the game shows them. Only that one flag is set per shot, and nothing is picked up.</summary>
+        public static readonly (string Shot, string View, string Flag)[] OpenShots =
+        {
+            ("zoom_shelf_open", "zoom_shelf", "p1_books"),
+            ("zoom_desk_open", "zoom_desk", "p2_drawer"),
+            ("zoom_clock_open", "zoom_clock", "p4_clock"),
+            ("zoom_safe_open", "zoom_safe", "p6_safe"),
+            ("wall_n_door_open", "wall_n", "door_open"),
+        };
+
         /// <summary>Batch entry point. Env: WORKSHOP_CAPTURE_DIR (default Logs/captures), WORKSHOP_CAPTURE_SIZE (e.g. 2560x1080).</summary>
         public static void CaptureAll()
         {
@@ -34,7 +54,7 @@ namespace Workshop.EditorTools
             cam.targetTexture = target;
             cam.Render();
 
-            foreach (var view in viewPoints)
+            void Shot(ViewPoint view, string name)
             {
                 cam.transform.SetPositionAndRotation(view.transform.position, view.transform.rotation);
                 cam.fieldOfView = view.fov;
@@ -43,7 +63,45 @@ namespace Workshop.EditorTools
                 RenderTexture.active = target;
                 pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 pixels.Apply();
-                File.WriteAllBytes(Path.Combine(outDir, view.id + ".png"), pixels.EncodeToPNG());
+                File.WriteAllBytes(Path.Combine(outDir, name + ".png"), pixels.EncodeToPNG());
+            }
+
+            foreach (var view in viewPoints)
+                Shot(view, view.id);
+
+            // Edit mode runs no Start, so this does what FlagMotion.Pose(1) and FlagVisibility.Apply would, then undoes it.
+            var motions = UnityEngine.Object.FindObjectsByType<FlagMotion>(FindObjectsSortMode.None);
+            var reveals = UnityEngine.Object.FindObjectsByType<FlagVisibility>(FindObjectsSortMode.None);
+            foreach (var (shot, viewId, flag) in OpenShots)
+            {
+                var view = viewPoints.FirstOrDefault(v => v.id == viewId);
+                if (view == null)
+                    continue;
+                var moved = motions.Where(m => m.flag == flag)
+                    .Select(m => (m, m.target.localPosition, m.target.localRotation)).ToList();
+                var shown = reveals.Where(r => r.showWhen == flag).SelectMany(r => r.targets)
+                    .Select(t => (t, t.activeSelf)).ToList();
+                foreach (var (m, _, _) in moved)
+                    m.target.SetLocalPositionAndRotation(m.target.localPosition + m.openOffset,
+                        m.target.localRotation * Quaternion.Euler(m.openEuler));
+                foreach (var (item, _) in shown)
+                    item.SetActive(true);
+                Shot(view, shot);
+                foreach (var (m, position, rotation) in moved)
+                    m.target.SetLocalPositionAndRotation(position, rotation);
+                foreach (var (item, wasActive) in shown)
+                    item.SetActive(wasActive);
+            }
+
+            var desk = viewPoints.FirstOrDefault(v => v.id == TuneView);
+            var display = UnityEngine.Object.FindFirstObjectByType<MusicBoxDisplay>();
+            if (desk != null && display != null)
+            {
+                var crank = display.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Crank");
+                if (crank != null)
+                    crank.gameObject.SetActive(true);
+                display.SetLit(Symbols.SafeCode[0], true);
+                Shot(desk, TuneShot);
             }
 
             cam.targetTexture = null;
