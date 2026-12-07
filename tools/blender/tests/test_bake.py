@@ -231,3 +231,43 @@ class AgingAtlasTests(unittest.TestCase):
             self.assertTrue(0 <= a[0] < a[2] <= kit.AGING_SIZE and 0 <= a[1] < a[3] <= kit.AGING_SIZE, a)
             for b in boxes[i + 1:]:
                 self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3], (a, b))
+
+
+class DawnDoorwayTests(unittest.TestCase):
+    """The open doorway's daylight (materials.json dawn_doorway, door.py's doorway_glow): a light, not a flat card."""
+
+    def rows(self):
+        img = bake.dawn_doorway(np.random.default_rng(1)) / 255.0      # rows bottom (the threshold, V = 0) up
+        return img, bake.to_lin(img) @ LUMA
+
+    def test_it_is_an_emission_map_on_a_black_surface_that_casts_no_shadow(self):
+        e = kit.table()["dawn_doorway"]
+        self.assertEqual(e["color"], [0, 0, 0])
+        self.assertTrue(e["emission_map"])
+        self.assertEqual(e["texture"], "kit/dawn_doorway")
+        self.assertFalse(e["shadows"])
+        self.assertFalse(e["maps"])
+        self.assertTrue(all(0 < c < 1 for c in e["emission"]), e["emission"])
+
+    def test_brightest_at_the_threshold_falling_off_upward(self):
+        img, luma = self.rows()
+        tenth = len(luma) // 10
+        bands = [luma[k * tenth:(k + 1) * tenth].mean() for k in range(10)]
+        self.assertTrue(all(a > b for a, b in zip(bands, bands[1:])), np.round(bands, 3))
+        self.assertGreater(bands[0], 2.0 * bands[-1], np.round(bands, 3))
+
+    def test_warm_low_and_cool_high(self):
+        img, _ = self.rows()
+        bottom, top = img[:10].reshape(-1, 3).mean(axis=0), img[-10:].reshape(-1, 3).mean(axis=0)
+        self.assertGreater(bottom[0] / bottom[2], 1.0)
+        self.assertLess(top[0] / top[2], 0.8)
+
+    def test_a_little_darker_along_the_jambs(self):
+        _, luma = self.rows()
+        edge, middle = luma[:, :4].mean(), luma[:, luma.shape[1] // 2 - 8:luma.shape[1] // 2 + 8].mean()
+        self.assertLess(edge, 0.95 * middle)
+        self.assertGreater(edge, 0.7 * middle)
+
+    def test_below_clipping(self):
+        img, _ = self.rows()
+        self.assertLess(img.max(), 250 / 255)

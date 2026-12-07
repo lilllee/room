@@ -271,7 +271,7 @@ def mat(name):
     bsdf.inputs["Roughness"].default_value = 1 - entry["smoothness"]
 
     albedo = os.path.join(KIT_TEXTURES_DIR, name + "_albedo.png")
-    coverage = None
+    coverage = clue = None
     if entry["maps"] and os.path.exists(albedo):
         tex = N("ShaderNodeTexImage")
         tex.image = _image(albedo, non_color=False)
@@ -285,7 +285,7 @@ def mat(name):
             L(tex.outputs["Alpha"], rough.inputs[1])
             L(rough.outputs[0], bsdf.inputs["Roughness"])
     elif not entry["maps"] and entry.get("texture"):
-        tex = N("ShaderNodeTexImage")
+        tex = clue = N("ShaderNodeTexImage")
         tex.image = _image(os.path.join(TEXTURES_DIR, entry["texture"] + ".png"), non_color=False)
         tint = N("ShaderNodeMix")
         tint.data_type = "RGBA"
@@ -346,6 +346,14 @@ def mat(name):
         glow = [c ** 2.2 for c in entry["emission"]]
         bsdf.inputs["Emission Color"].default_value = (*glow, 1)
         bsdf.inputs["Emission Strength"].default_value = 1.0
+        if entry.get("emission_map") and clue is not None:      # as Unity: _EmissionMap times _EmissionColor
+            lit = N("ShaderNodeMix")
+            lit.data_type = "RGBA"
+            lit.blend_type = "MULTIPLY"
+            lit.inputs["Factor"].default_value = 1.0
+            L(clue.outputs["Color"], lit.inputs["A"])
+            lit.inputs["B"].default_value = (*glow, 1)
+            L(lit.outputs["Result"], bsdf.inputs["Emission Color"])
     return m
 
 

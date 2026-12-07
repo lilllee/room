@@ -276,6 +276,20 @@
    "normal": ""
   },
   {
+   "name": "dawn_doorway",
+   "color": [0, 0, 0],
+   "metallic": 0,
+   "smoothness": 0,
+   "maps": false,
+   "emission": [0.9, 0.9, 0.9],
+   "shadows": false,
+   "transparent": false,
+   "texture": "kit/dawn_doorway",
+   "cutout": false,
+   "emission_map": true,
+   "normal": ""
+  },
+  {
    "name": "book_red",
    "color": [0.52, 0.12, 0.1],
    "metallic": 0,

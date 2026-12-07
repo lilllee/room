@@ -411,14 +411,16 @@ namespace Workshop.Tests
         }
 
         /// <summary>
-        /// The dawn glow (window board gaps, the open doorway) is light only: a black base colour, so room lights and
-        /// their shadows add nothing to it (the sconce threw the door keep's shadow across the doorway), and an
-        /// emission below 1 in every channel, so the tonemapped glow keeps its tint instead of clipping.
+        /// The dawn glow (window board gaps) and the doorway's daylight (the open doorway) are light only: a black base
+        /// colour, so room lights and their shadows add nothing to them (the sconce threw the door keep's shadow across
+        /// the doorway), and an emission below 1 in every channel, so the tonemapped glow keeps its tint instead of
+        /// clipping.
         /// </summary>
-        [Test]
-        public void Table_DawnGlow_IsEmissionOnly_AndBelowClipping()
+        [TestCase("dawn_glow")]
+        [TestCase("dawn_doorway")]
+        public void Table_DawnGlow_IsEmissionOnly_AndBelowClipping(string name)
         {
-            var glow = MaterialKit.Load()["dawn_glow"];
+            var glow = MaterialKit.Load()[name];
             Assert.AreEqual(new[] { 0f, 0f, 0f }, glow.color);
             Assert.IsTrue(glow.emission.All(c => c > 0f && c < 1f), string.Join(", ", glow.emission));
         }

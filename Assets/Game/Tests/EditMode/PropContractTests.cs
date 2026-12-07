@@ -6,6 +6,7 @@ using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Workshop.EditorTools;
 
 namespace Workshop.Tests
@@ -19,6 +20,7 @@ namespace Workshop.Tests
     {
         const string ArtRoot = RoomBuilder.DefaultArtRoot;
         const string MusicBox = ArtRoot + "/Props/music_box.prefab";
+        const string Door = ArtRoot + "/Props/door.prefab";
         // tools/blender/kit check's limits: outer size within 10 %; on an axis the placeholder made thinner than
         // 3 cm the model may be any thinner and at most max(10 %, 2 mm) thicker.
         const float SizeTolerance = 0.10f;
@@ -212,6 +214,44 @@ namespace Workshop.Tests
                 float x = prefab.transform.InverseTransformPoint(symbols[0].transform.position).x;
                 Assert.Greater(x, left, $"Lamp{i} sits right of Lamp{i - 1}");
                 left = x;
+            }
+        }
+
+        /// <summary>
+        /// The open doorway (the ending, wall_n_door_open) shows daylight that reads as light, not a flat card: the
+        /// doorway glow is dawn_doorway, a black surface lit by an emission map (tools/blender/kit/bake.py) that is
+        /// brightest at the threshold and fades upward. Mapped once, clamped; it casts no shadow and takes none.
+        /// </summary>
+        [Test]
+        public void Door_DoorwayGlowFadesUpFromTheThreshold()
+        {
+            var glow = Load(Door).GetComponentsInChildren<Renderer>(true).Single(r => r.name == "doorway_glow");
+            Assert.AreEqual(1, glow.sharedMaterials.Length, "the glow is its own object");
+            var mat = glow.sharedMaterial;
+            Assert.AreEqual("dawn_doorway", mat.name);
+            Assert.AreEqual(ShadowCastingMode.Off, glow.shadowCastingMode);
+            Assert.IsTrue(mat.IsKeywordEnabled("_RECEIVE_SHADOWS_OFF"), "a shadow on a glow reads as a dark shape on the light");
+            Assert.AreEqual(0f, mat.GetColor("_BaseColor").maxColorComponent, "light only: room lights add nothing to it");
+            Assert.Greater(mat.GetColor("_EmissionColor").maxColorComponent, 0f);
+            var map = mat.GetTexture("_EmissionMap");
+            string path = AssetDatabase.GetAssetPath(map);
+            Assert.AreEqual("Assets/Game/Art/Textures/kit/dawn_doorway.png", path);
+            Assert.AreEqual(TextureWrapMode.Clamp, map.wrapMode, "mapped once: its top and bottom rows must not bleed into each other");
+
+            var png = new Texture2D(2, 2);
+            try
+            {
+                Assert.IsTrue(png.LoadImage(File.ReadAllBytes(path)));
+                var px = png.GetPixels();
+                float Rows(int from, int to) => Enumerable.Range(from * png.width, (to - from) * png.width)
+                    .Average(i => px[i].linear.grayscale);
+                int tenth = png.height / 10;
+                float threshold = Rows(0, tenth), head = Rows(png.height - tenth, png.height);
+                Assert.Greater(threshold, 2f * head, $"the threshold ({threshold:F3}) is brighter than the head ({head:F3})");
+            }
+            finally
+            {
+                Object.DestroyImmediate(png);
             }
         }
 

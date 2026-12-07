@@ -41,10 +41,12 @@ namespace Workshop.EditorTools
             /// <summary>True: laid over another surface (grime, wear, stains), its baked albedo's alpha is coverage. Must
             /// be transparent with maps; a transparent entry without it is glass. Absent means false.</summary>
             public bool decal;
-            /// <summary>Clue texture in Art/Textures (without .png), or empty.</summary>
+            /// <summary>A texture in Art/Textures (without .png): a clue texture, or kit/&lt;name&gt; for an emission map
+            /// tools/blender/kit/bake.py writes; or empty.</summary>
             public string texture;
             public bool cutout;
-            /// <summary>True: the clue texture is also the emission map, so a lit symbol glows in its own outline.</summary>
+            /// <summary>True: the texture is also the emission map, so a lit symbol glows in its own outline and the
+            /// doorway's daylight (dawn_doorway, on a black base) fades up from its threshold.</summary>
             public bool emission_map;
             /// <summary>Kit normal map shared by an entry without maps (kit/&lt;normal&gt;_normal.png), or empty.</summary>
             public string normal;

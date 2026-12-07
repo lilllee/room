@@ -12,6 +12,9 @@ noise in the FFT domain (integer frequencies only), warps sample with wrap-aroun
 wrap-around, so the maps tile without seams. Each albedo is graded in linear light so its mean equals the table
 colour (Unity draws it under a white _BaseColor), and its alpha's mean equals the table smoothness.
 
+It also writes the emission maps in ONCE (kit/<name>.png, mapped once over a quad rather than tiled): the open
+doorway's daylight, dawn_doorway.
+
 --sheets also writes tools/blender/out/bake/<name>_tiled.png (2x2 tiles) and <name>_lit.png (an EEVEE render of a
 2x2-tiled plane lit from behind, so gloss and normal show in the reflection) for review.
 """
@@ -1197,6 +1200,25 @@ def leather_height(T):
     return 0.00006 * pebble - 0.00007 * crease - 0.00004 * wrinkles + 0.000004 * T.noise(100, T.n / 2, 0.2)
 
 
+# The doorway's daylight in linear light, from the threshold (0) up to the head (1): warm where the dawn lies on the
+# ground outside, paling through the horizon, a cooler and dimmer sky above.
+DAWN_DOORWAY = [(0.0, (0.96, 0.91, 0.82)), (0.15, (0.93, 0.91, 0.88)), (0.45, (0.74, 0.78, 0.87)),
+                (1.0, (0.42, 0.49, 0.66))]
+DAWN_DOORWAY_SIZE = (128, 256)       # w, h px over the 0.98 x 2.07 m opening
+
+
+def dawn_doorway(rng):
+    """The open doorway's daylight (materials.json dawn_doorway, mapped once over door.py's doorway_glow, V = 0 at
+    the threshold): the DAWN_DOORWAY ramp, 12 % darker toward each jamb, whose reveal the light passes. 8-bit sRGB
+    rows bottom to top, dithered against banding; the material's emission colour scales it, so nothing clips."""
+    w, h = DAWN_DOORWAY_SIZE
+    v = (np.arange(h) + 0.5) / h
+    u = (np.arange(w) + 0.5) / w
+    edge = 0.88 + 0.12 * smoothstep(0.0, 0.2, np.minimum(u, 1 - u))
+    lin = ramp(v, DAWN_DOORWAY)[:, None, :] * edge[None, :, None]
+    return quantize(to_srgb(lin), rng)
+
+
 GENERATORS = {"walnut": walnut, "dark_walnut": dark_walnut, "ebony": ebony, "floor": floor,
               "wallpaper": wallpaper, "ceiling": ceiling, "brass": brass, "iron": iron, "paper": paper,
               "cream": cream, "coat": coat}
@@ -1204,6 +1226,8 @@ GENERATORS = {"walnut": walnut, "dark_walnut": dark_walnut, "ebony": ebony, "flo
 LATER = {"steel": steel, "felt": felt, "note": note, "jar_label": jar_label, "aging": aging}
 SEEDS = {name: 1879 + i for i, name in enumerate(sorted(GENERATORS) + [LEATHER] + list(LATER))}
 GENERATORS.update(LATER)
+# Emission maps written whole to kit/<name>.png (materials.json "texture": "kit/<name>"), not tiles.
+ONCE = {"dawn_doorway": dawn_doorway}
 
 
 # ---------- files ----------
@@ -1248,6 +1272,13 @@ def quantize(x, rng):
 
 
 def bake(name, sheets=False):
+    if name in ONCE:
+        img = ONCE[name](np.random.default_rng(1879))
+        os.makedirs(kit.KIT_TEXTURES_DIR, exist_ok=True)
+        write_png(os.path.join(kit.KIT_TEXTURES_DIR, name + ".png"), img)
+        report = {"name": name, "size": list(img.shape[1::-1]), "max": int(img.max())}
+        print("baked", report)
+        return report
     entry = kit.table()[name] if name != LEATHER else None
     n = SIZES.get(name, 1024)
     metres = kit.DEFAULT_UV_METRES if entry is None else entry.get("uv_metres", kit.DEFAULT_UV_METRES)
@@ -1343,7 +1374,7 @@ def write_sheets(name):
 def main(argv):
     sheets = "--sheets" in argv
     names = [a for a in argv if not a.startswith("--")]
-    every = [e["name"] for e in kit.table().values() if e["maps"]] + [LEATHER]
+    every = [e["name"] for e in kit.table().values() if e["maps"]] + [LEATHER] + list(ONCE)
     for name in names or every:
         if name not in every:
             raise SystemExit(f"bake.py: '{name}' is not a maps entry (choose from {', '.join(every)})")
