@@ -1059,24 +1059,24 @@ def _low(S):
     """Above the dado rail: the line where hands, chair backs and shoulders have rubbed for years, darkest just
     above the rail, with wider smudges here and there."""
     rng = S.rng
-    band = 0.48 * np.exp(-S.y / (0.09 * (1 + 0.35 * np.tanh(S.noise(2.0, 0.3)))))
+    band = 0.62 * np.exp(-S.y / (0.09 * (1 + 0.35 * np.tanh(S.noise(2.0, 0.3)))))
     smudge = np.zeros((S.h, S.w))
     for _ in range(int(S.w_m * 1.2)):
         cx, cy = rng.uniform(0, S.w_m), rng.uniform(0.02, 0.16)
         rx, ry = rng.uniform(0.08, 0.3), rng.uniform(0.03, 0.12)
-        smudge = np.maximum(smudge, rng.uniform(0.10, 0.22) * np.exp(-((S.x - cx) / rx) ** 2 - ((S.y - cy) / ry) ** 2))
-    cover = np.minimum(band + smudge, 0.64) * (0.75 + 0.25 * np.tanh(S.noise(0.4, 0.03, slope=0.8)))
-    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.17, 0.13, 0.09), cover)
+        smudge = np.maximum(smudge, rng.uniform(0.14, 0.28) * np.exp(-((S.x - cx) / rx) ** 2 - ((S.y - cy) / ry) ** 2))
+    cover = np.minimum(band + smudge, 0.64) * (0.82 + 0.18 * np.tanh(S.noise(0.4, 0.03, slope=0.8)))
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.13, 0.10, 0.075), cover)
 
 
 def _corner(S):
-    """A room corner (x = 0 at the corner): dust and smoke gather where two walls meet, a few centimetres wide,
-    heaviest under the cornice and just above the dado rail."""
-    width = 0.09 + 0.06 * (0.5 + 0.5 * np.tanh(S.noise(1.0, 0.15, slope=1.0, stretch=4, angle=math.pi / 2)))
-    weight = 0.72 + 0.28 * smoothstep(S.h_m - 0.45, S.h_m, S.y) + 0.2 * (1 - smoothstep(0, 0.25, S.y))
-    cover = 0.64 * np.exp(-S.x / width) * weight * (0.75 + 0.25 * np.tanh(S.noise(0.3, 0.02, slope=0.8)))
-    cover *= 1 - smoothstep(0.75 * S.w_m, S.w_m, S.x)
-    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.17, 0.145, 0.115), cover)
+    """A room corner (x = 0 at the corner): dust and smoke gather where two walls meet, darkest in the corner and
+    fading softly over a hand's width, heaviest just above the dado rail and under the cornice."""
+    width = 0.11 + 0.07 * (0.5 + 0.5 * np.tanh(S.noise(1.0, 0.15, slope=1.0, stretch=4, angle=math.pi / 2)))
+    weight = 0.9 + 0.1 * smoothstep(S.h_m - 0.45, S.h_m, S.y) + 0.25 * (1 - smoothstep(0, 0.3, S.y))
+    cover = 0.64 * np.exp(-S.x / width) * weight * (0.82 + 0.18 * np.tanh(S.noise(0.3, 0.02, slope=0.8)))
+    cover = np.minimum(cover, 0.64) * (1 - smoothstep(0.75 * S.w_m, S.w_m, S.x))
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.12, 0.10, 0.08), cover)
 
 
 def _plume(S):
@@ -1101,14 +1101,16 @@ def _ceiling_soot(S):
 
 
 def _skirting(S):
-    """The skirting's face (y = 0 on the floor): black heel and furniture scuffs, mostly low and along the board,
-    pale scrapes where the dark finish is chipped to the wood, and grime thickest at the floor."""
+    """The skirting's face (y = 0 on the floor): grime darker than the dark walnut, a dull film over the whole board,
+    thickest at the floor; black heel and furniture scuffs, mostly low and along it; dull scrapes where the finish
+    is rubbed through. (Pale scrapes to the wood lightened the board: the aged skirting read brighter than a clean
+    one.)"""
     rng = S.rng
     sx, sy = S.mm_px(1.0)
-    rgb, alpha = over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.11, 0.09, 0.07),
-                      0.2 * np.exp(-S.y / 0.04) * (0.7 + 0.3 * np.tanh(S.noise(0.5, 0.03))))
-    for colour, count, length, thick, opacity in (((0.05, 0.045, 0.04), 70, (20, 90), (1.5, 5), (0.25, 0.55)),
-                                                  ((0.40, 0.30, 0.20), 30, (8, 45), (0.6, 1.4), (0.35, 0.55))):
+    rgb, alpha = over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.06, 0.05, 0.045),
+                      (0.18 + 0.6 * np.exp(-S.y / 0.08)) * (0.8 + 0.2 * np.tanh(S.noise(0.5, 0.03))))
+    for colour, count, length, thick, opacity in (((0.05, 0.045, 0.04), 70, (20, 90), (1.5, 5), (0.35, 0.6)),
+                                                  ((0.16, 0.13, 0.10), 30, (8, 45), (0.6, 1.4), (0.25, 0.4))):
         layer = np.zeros((S.h, S.w))
         for _ in range(int(count * S.w_m / 6)):
             L, th = rng.uniform(*length), rng.uniform(*thick)
@@ -1123,8 +1125,8 @@ def _skirting(S):
 
 
 def _floor_edge(S):
-    """The floor along the skirting (y = 0 at the skirting): grey dust packed against it, a few centimetres wide,
-    gathering in fluff here and there."""
+    """The floor along the skirting (y = 0 at the skirting): dirt and dust packed against it, darker than the boards,
+    a few centimetres wide, gathering in fluff here and there."""
     rng = S.rng
     reach = 0.045 * (1 + 0.5 * np.tanh(S.noise(1.0, 0.1)))
     cover = 0.55 * np.exp(-S.y / reach)
@@ -1134,7 +1136,7 @@ def _floor_edge(S):
         r = rng.uniform(0.006, 0.02)
         fluff = np.maximum(fluff, rng.uniform(0.15, 0.35) * np.exp(-((S.x - cx) ** 2 + (S.y - cy) ** 2) / r ** 2))
     cover = np.minimum(cover + fluff, 0.62) * (0.8 + 0.2 * np.tanh(S.noise(0.2, 0.01, slope=0.8)))
-    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.27, 0.25, 0.22), cover)
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.16, 0.14, 0.12), cover)
 
 
 def _wear(S):

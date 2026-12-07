@@ -197,14 +197,33 @@ class AgingAtlasTests(unittest.TestCase):
         along the skirting and the worn floor paths each cover their surface well where they gather."""
         self.assertGreater(self.region("top").mean(), 0.27, "under the cornice")
         self.assertGreater(self.band("top", 0.75, 1.0, 0), 0.5, "the top quarter, at the cornice")
-        self.assertGreater(self.band("low", 0.0, 0.25, 0), 0.22, "just above the dado rail")
+        self.assertGreater(self.band("low", 0.0, 0.25, 0), 0.3, "just above the dado rail")
         for k in range(4):
-            self.assertGreater(self.band(f"corner{k}", 0.0, 1 / 3, 1), 0.22, f"corner{k}'s first 10 cm")
+            self.assertGreater(self.band(f"corner{k}", 0.0, 1 / 3, 1), 0.3, f"corner{k}'s first 10 cm")
         wear = self.region("wear")
         h, w = wear.shape
         self.assertGreater(wear[h // 4:3 * h // 4, w // 4:3 * w // 4].mean(), 0.3, "a worn patch's middle")
-        self.assertGreater(self.region("floor_edge").mean(), 0.13, "dust along the skirting")
-        self.assertGreater(self.region("skirting").mean(), 0.03, "scuffs on the skirting")
+        self.assertGreater(self.region("floor_edge").mean(), 0.13, "dirt along the skirting")
+        self.assertGreater(self.region("skirting").mean(), 0.15, "grime and scuffs on the skirting")
+        self.assertGreater(self.band("skirting", 0.0, 1 / 3, 0), 1.5 * self.band("skirting", 2 / 3, 1.0, 0),
+                           "the skirting's grime gathers toward the floor")
+
+    def colour_luma(self, name):
+        """Linear luma of a region's colour, weighted by its coverage."""
+        x0, y0, x1, y1, _, _ = kit.AGING[name]
+        a = self.alpha[y0:y1, x0:x1]
+        return float(((self.rgb[y0:y1, x0:x1] @ LUMA) * a).sum() / a.sum())
+
+    def test_grime_is_darker_than_what_it_lies_on(self):
+        """Where the room gathers dirt (the corners, the rub band, the skirting, the floor along it) the decal darkens
+        the surface under it. The skirting is dark walnut: its pale scrapes lightened it, and grey dust lightened the
+        floor along it, so both read brighter aged than clean."""
+        def surface(name):
+            return float(bake.to_lin(kit.table()[name]["color"]) @ LUMA)
+        for name in ("corner0", "corner1", "corner2", "corner3", "low"):
+            self.assertLess(self.colour_luma(name), 0.35 * surface("wallpaper"), name)
+        self.assertLess(self.colour_luma("skirting"), 0.5 * surface("dark_walnut"), "skirting")
+        self.assertLess(self.colour_luma("floor_edge"), 0.8 * surface("floor"), "floor_edge")
 
     def test_regions_fit_the_atlas_without_overlap(self):
         boxes = list(kit.AGING.values())
