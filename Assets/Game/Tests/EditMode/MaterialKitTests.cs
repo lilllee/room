@@ -334,6 +334,24 @@ namespace Workshop.Tests
             Assert.IsNull(AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/clear_glass.mat"));
         }
 
+        /// <summary>Write reads three colour and three emission channels from every row. A row without them (or with fewer)
+        /// is a table error, found with the rest before any material is written, not an exception halfway through the
+        /// kit (R38).</summary>
+        [TestCase("\"color\":[0.5,0.5,0.5],", "")]
+        [TestCase("\"color\":[0.5,0.5,0.5]", "\"color\":[0.5,0.5]")]
+        [TestCase("\"emission\":[0,0,0],", "")]
+        [TestCase("\"emission\":[0,0,0]", "\"emission\":[0,0]")]
+        public void Apply_RowWithoutThreeChannels_WritesNothing(string field, string replacement)
+        {
+            WriteTable(Row("cream"));
+            MaterialKit.Apply(TablePath, KitDir, MatDir);
+            WriteTable(Row("cream").Replace("[0.5,0.5,0.5]", "[0.9,0.1,0.1]"), Row("walnut").Replace(field, replacement));
+            Assert.Throws<System.InvalidOperationException>(() => MaterialKit.Apply(TablePath, KitDir, MatDir));
+            Assert.AreEqual(0.5f, AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/cream.mat").GetColor("_BaseColor").r, 1e-4f,
+                "cream, before the bad row, was not rewritten");
+            Assert.IsNull(AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/walnut.mat"));
+        }
+
         /// <summary>A surface that gives light (bulb, lantern glass, the dawn glow) takes no shadows: the light sits
         /// in or behind it, and a shadow on a glow reads as a dark shape on the light itself.</summary>
         [Test]

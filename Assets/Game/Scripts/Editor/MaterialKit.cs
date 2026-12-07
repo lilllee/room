@@ -85,11 +85,18 @@ namespace Workshop.EditorTools
 
         static IEnumerable<string> Problems(Entry e)
         {
+            // Write reads three channels of each.
+            if (e.color == null || e.color.Length != 3)
+                yield return $"'{e.name}': a colour of three channels, got {Channels(e.color)}";
+            if (e.emission == null || e.emission.Length != 3)
+                yield return $"'{e.name}': an emission of three channels (all zero for none), got {Channels(e.emission)}";
             if (e.transparent && !(e.alpha > 0f && e.alpha <= 1f))
                 yield return $"'{e.name}': a transparent entry needs an alpha in (0, 1], got {e.alpha}";
             if (e.decal && !(e.transparent && e.maps))
                 yield return $"'{e.name}': a decal is transparent with maps";
         }
+
+        static string Channels(float[] values) => values == null ? "none" : $"[{string.Join(", ", values)}]";
 
         static void Write(Entry e, string kitDir, string materialsDir)
         {
