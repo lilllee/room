@@ -9,21 +9,7 @@ Steam 출시를 목표로 만드는 1인칭 고정 시점 방탈출 퍼즐 게�
 - 언어: 한국어, 영어 (`Assets/Game/Localization/Source/strings.tsv`)
 - 대상 플랫폼: Windows (macOS 빌드는 지금은 만들지 않습니다)
 
-## 진행 상황
-
-| 항목 | 상태 |
-|---|---|
-| 첫 번째 방 퍼즐, 힌트, 저장, 엔딩 | 완료 |
-| 소품 22개와 방 전체를 Blender 모델로 교체 | 완료, 리뷰 통과 |
-| 효과음 15개를 soundbox로 제작해 교체 | 완료 |
-| 방 전체 마감 작업 (유리, 황동, 세월감, 쪽지 글씨) | 완료, 리뷰 대기 |
-| 아이콘과 타이틀 이미지 재생성, Windows 빌드 | 남음 |
-| 브랜치 전체 최종 리뷰 | 남음 |
-| 플레이어 빌드를 사람이 직접 끝까지 플레이 | 남음 (Windows에서) |
-
-작업 기록은 `docs/superpowers/`에 있습니다.
-- 설계 문서: `specs/2026-12-06-puzzle-escape-design.md` (게임), `specs/2026-12-07-room01-art-sound-design.md` (아트와 사운드 교체)
-- 구현 계획: `plans/` 아래 같은 날짜의 파일
+설계 문서와 구현 계획은 `docs/superpowers/`에 있습니다.
 
 ## 조작
 
@@ -111,13 +97,3 @@ tools/.venv/bin/python tools/sfx/soundbox_pass.py all    # 후보 생성 → 걸
 ```
 
 결과는 `tools/sfx/out/`에만 쓰이고, 게임 파일은 사람이 고른 뒤에만 바뀝니다. 각 소리의 출처와 라이선스는 [`Assets/Game/Audio/CREDITS.md`](Assets/Game/Audio/CREDITS.md)에 있습니다.
-
-## 출시 전에 직접 해야 하는 일
-
-- [ ] **Stability AI 커뮤니티 라이선스 등록:** https://stability.ai/community-license
-  Stable Audio로 만든 효과음을 상업적으로 쓰려면 필요합니다 (연 매출 100만 달러 미만 무료).
-- [ ] **Gemma 이용 약관 동의:** https://ai.google.dev/gemma/terms
-  Stable Audio 3.0 SFX에 Gemma 구성 요소가 들어 있습니다.
-- [ ] **Windows에서 플레이어 빌드를 처음부터 끝까지 직접 플레이**
-  아직 사람이 빌드를 끝까지 플레이한 적이 없습니다.
-- [ ] Windows 성능 확인: 추가 조명 그림자 아틀라스가 4096입니다. 느리면 그림자 조명 수를 줄이고 2048로 낮춥니다.
