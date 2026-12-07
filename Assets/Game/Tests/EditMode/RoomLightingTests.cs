@@ -79,6 +79,32 @@ namespace Workshop.Tests
         }
 
         /// <summary>
+        /// The Sconce reaches across the room, so the far (south) wall keeps some of its warm light (05f80bc took its range
+        /// from 5 m, where the far wall got none). But at 8 m it also lit the far corners, and their grime read cleaner than
+        /// before the aging (look-fix1 F4). URP fades a point light to nothing at its range: (1 - (d/range)^4)^2 of the
+        /// inverse square. The far wall's middle, at the sconce's height, keeps at least 15 % of it; the far corners
+        /// (the room's walls at ±2.95 m) at most 10 %.
+        /// </summary>
+        [Test]
+        public void Sconce_ReachesTheFarWall_NotItsCorners()
+        {
+            var sconce = Named("Sconce").GetComponent<Light>();
+            Vector3 at = sconce.transform.position;
+            float Fade(Vector3 p)
+            {
+                float k = (p - at).sqrMagnitude / (sconce.range * sconce.range);
+                return Mathf.Pow(Mathf.Clamp01(1f - k * k), 2f);
+            }
+            var farMiddle = new Vector3(0, at.y, -2.95f);
+            Assert.GreaterOrEqual(Fade(farMiddle), 0.15f, $"the far wall's middle, {(farMiddle - at).magnitude:F2} m off, keeps the sconce's light");
+            foreach (float x in new[] { -2.95f, 2.95f })
+            {
+                var corner = new Vector3(x, at.y, -2.95f);
+                Assert.LessOrEqual(Fade(corner), 0.1f, $"the far corner at x {x}, {(corner - at).magnitude:F2} m off, is past most of its light");
+            }
+        }
+
+        /// <summary>
         /// One reflection probe gives the room's glossy surfaces, the glass above all, the room to reflect: without it
         /// URP glass showed only the lights' highlights. RoomBuilder bakes it once (not realtime) into a cubemap asset,
         /// small (128 px) and no brighter than what it captured, box-projected over the room's interior so a reflection

@@ -417,8 +417,9 @@ namespace Workshop.EditorTools
             {
                 Point("Fill", lights, new Vector3(0, 2.6f, 0), new Color(1f, 0.82f, 0.64f), 2.2f, 10f, LightShadows.None);
                 // Placed out from the wall so the paper next to the sconce does not blow out. Its range reaches across the
-                // room (8 m, not 5), so the far walls and the opened safe's interior keep some of its warm light.
-                Point("Sconce", north, new Vector3(0, 1.9f, -0.7f), new Color(1f, 0.72f, 0.45f), 2.2f, 8f, LightShadows.Soft);
+                // room (6.5 m, not 5), so the far walls and the opened safe's interior keep some of its warm light. At 8 m it
+                // also lit the far corners and skirting, which then read cleaner aged than the room had before its aging.
+                Point("Sconce", north, new Vector3(0, 1.9f, -0.7f), new Color(1f, 0.72f, 0.45f), 2.2f, 6.5f, LightShadows.Soft);
                 // A picture light over the shelf: the books' emblems must be readable from the close-up.
                 var shelfLight = Spot("ShelfLamp", east, new Vector3(0, 2.75f, -1.3f), new Color(1f, 0.82f, 0.62f), 3.5f, 6f, 60f);
                 shelfLight.transform.LookAt(east.TransformPoint(new Vector3(0, 1.05f, -0.2f)));
