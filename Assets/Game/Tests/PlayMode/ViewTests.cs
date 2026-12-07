@@ -310,7 +310,43 @@ namespace Workshop.Tests
             var crankBounds = crank.GetComponentsInChildren<Renderer>().Select(r => r.bounds)
                 .Aggregate((a, b) => { a.Encapsulate(b); return a; });
 
-            var view = Object.FindObjectsByType<ViewPoint>(FindObjectsSortMode.None).Single(v => v.id == "zoom_clock");
+            var outside = OutsideView("zoom_clock", new[] { ("dial", dial), ("case", clockCase), ("crank", crankBounds) });
+            Assert.IsEmpty(outside, "the clock close-up cuts off:\n" + string.Join("\n", outside));
+        }
+
+        /// <summary>
+        /// The shelf close-up shows the four clue books, the gear jar on its shelf (clicked from here: it sits inside the
+        /// shelf's zoom region) and, once the books are solved, the small key in the opened compartment, on the narrowest
+        /// (16:10) and the widest (21:9) supported screens.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ShelfCloseUp_FramesTheBooksTheJarAndTheKey()
+        {
+            yield return null;
+            Session.State.SetFlag("p1_books");
+            yield return new WaitForSeconds(Object.FindObjectsByType<FlagMotion>(FindObjectsSortMode.None).Max(m => m.duration) + 0.2f);
+
+            var targets = Object.FindFirstObjectByType<SequencePuzzle>().GetComponentsInChildren<SequenceButton>()
+                .Select(b => (b.id, RendererBounds(b.gameObject))).ToList();
+            Assert.AreEqual(4, targets.Count, "the shelf has its four clue books");
+            var jar = Object.FindObjectsByType<Examinable>(FindObjectsSortMode.None).Single(e => e.name == "gear_jar");
+            targets.Add(("gear_jar", RendererBounds(jar.gameObject)));
+            var key = Object.FindObjectsByType<Pickup>(FindObjectsSortMode.None).Single(p => p.item.id == "small_key");
+            Assert.IsTrue(key.gameObject.activeInHierarchy, "the small key shows once the books are solved");
+            targets.Add(("small_key", RendererBounds(key.gameObject)));
+
+            var outside = OutsideView("zoom_shelf", targets);
+            Assert.IsEmpty(outside, "the shelf close-up cuts off:\n" + string.Join("\n", outside));
+        }
+
+        static Bounds RendererBounds(GameObject go) =>
+            go.GetComponentsInChildren<Renderer>().Select(r => r.bounds).Aggregate((a, b) => { a.Encapsulate(b); return a; });
+
+        /// <summary>Every bounds corner that view <paramref name="viewId"/> leaves outside its frame (1% margin) at the
+        /// 16:10 and 21:9 aspects.</summary>
+        List<string> OutsideView(string viewId, IEnumerable<(string Name, Bounds Bounds)> targets)
+        {
+            var view = Object.FindObjectsByType<ViewPoint>(FindObjectsSortMode.None).Single(v => v.id == viewId);
             var cam = Views.cam;
             cam.transform.SetPositionAndRotation(view.transform.position, view.transform.rotation);
             cam.fieldOfView = view.fov;
@@ -320,7 +356,7 @@ namespace Workshop.Tests
                 foreach (float aspect in new[] { 16f / 10f, 21f / 9f })
                 {
                     cam.aspect = aspect;
-                    foreach (var (name, bounds) in new[] { ("dial", dial), ("case", clockCase), ("crank", crankBounds) })
+                    foreach (var (name, bounds) in targets)
                     foreach (var corner in Corners(bounds))
                     {
                         var p = cam.WorldToViewportPoint(corner);
@@ -333,7 +369,7 @@ namespace Workshop.Tests
             {
                 cam.ResetAspect();
             }
-            Assert.IsEmpty(outside, "the clock close-up cuts off:\n" + string.Join("\n", outside));
+            return outside;
         }
 
         static IEnumerable<Vector3> Corners(Bounds b)

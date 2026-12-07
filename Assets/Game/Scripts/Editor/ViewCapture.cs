@@ -18,15 +18,16 @@ namespace Workshop.EditorTools
         public const string TuneShot = "zoom_desk_tune";
         const string TuneView = "zoom_desk";
 
-        /// <summary>Each container's close-up again with its puzzle's flag set: the part at its FlagMotion open pose and
-        /// the items its FlagVisibility reveals shown, as the game shows them. Only that one flag is set per shot, and
-        /// nothing is picked up.</summary>
+        /// <summary>Each container's close-up again with its puzzle's flag set, and the north wall with the door swung
+        /// open as the ending shows it: the part at its FlagMotion open pose and the items its FlagVisibility reveals
+        /// shown, as the game shows them. Only that one flag is set per shot, and nothing is picked up.</summary>
         public static readonly (string Shot, string View, string Flag)[] OpenShots =
         {
             ("zoom_shelf_open", "zoom_shelf", "p1_books"),
             ("zoom_desk_open", "zoom_desk", "p2_drawer"),
             ("zoom_clock_open", "zoom_clock", "p4_clock"),
             ("zoom_safe_open", "zoom_safe", "p6_safe"),
+            ("wall_n_door_open", "wall_n", "door_open"),
         };
 
         /// <summary>Batch entry point. Env: WORKSHOP_CAPTURE_DIR (default Logs/captures), WORKSHOP_CAPTURE_SIZE (e.g. 2560x1080).</summary>
