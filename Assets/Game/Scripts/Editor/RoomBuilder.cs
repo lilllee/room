@@ -384,8 +384,11 @@ namespace Workshop.EditorTools
 
                 var window = Prop(west, "window", new Vector3(1.45f, 1.75f, 0), art.Window);
                 Add<Examinable>(window, "obj.window");
-                var dawn = Spot("Dawn", window.transform, new Vector3(0, 0, -0.15f), new Color(0.7f, 0.8f, 1f), 7f, 8f, 40f);
-                dawn.transform.LookAt(west.TransformPoint(new Vector3(0.3f, 0.35f, -0.7f))); // falls across the safe door
+                // Pale, not saturated: dawn through old glass. It pools on the floor below the window and grazes the safe's
+                // right side; the safe's opened door (swung out to the left) stays outside the cone, so its inner face
+                // is not washed flat blue.
+                var dawn = Spot("Dawn", window.transform, new Vector3(0, 0, -0.15f), new Color(0.8f, 0.86f, 0.97f), 4.5f, 8f, 40f);
+                dawn.transform.LookAt(west.TransformPoint(new Vector3(0.8f, 0.1f, -1.0f)));
             }
 
             // ---------- light ----------
@@ -393,8 +396,9 @@ namespace Workshop.EditorTools
             void Lighting()
             {
                 Point("Fill", lights, new Vector3(0, 2.6f, 0), new Color(1f, 0.82f, 0.64f), 2.2f, 10f, LightShadows.None);
-                // Placed out from the wall so the paper next to the sconce does not blow out.
-                Point("Sconce", north, new Vector3(0, 1.9f, -0.7f), new Color(1f, 0.72f, 0.45f), 2.2f, 5f, LightShadows.Soft);
+                // Placed out from the wall so the paper next to the sconce does not blow out. Its range reaches across the
+                // room (8 m, not 5), so the far walls and the opened safe's interior keep some of its warm light.
+                Point("Sconce", north, new Vector3(0, 1.9f, -0.7f), new Color(1f, 0.72f, 0.45f), 2.2f, 8f, LightShadows.Soft);
                 // A picture light over the shelf: the books' emblems must be readable from the close-up.
                 var shelfLight = Spot("ShelfLamp", east, new Vector3(0, 2.75f, -1.3f), new Color(1f, 0.82f, 0.62f), 3.5f, 6f, 60f);
                 shelfLight.transform.LookAt(east.TransformPoint(new Vector3(0, 1.05f, -0.2f)));
