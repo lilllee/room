@@ -222,6 +222,62 @@ class CheckTests(unittest.TestCase):
         self.assertTrue(mentions(kit.check("t_nothing", spec=SPEC), "t_nothing"))
 
 
+LAMP = {
+    # A 0.2 m lamp housing on the floor against the wall, its light at the centre (Blender (0, -0.1, 0.1)).
+    "t_lamp": {"size": [0.2, 0.2, 0.2], "center": [0, 0.1, -0.1], "small": False, "parts": {}, "anchors": {},
+               "lights": [[0, 0.1, -0.1]]},
+}
+WALL_T = 0.012
+
+
+def build_housing(faces=("bottom", "top", "back", "front", "left", "right"), mat="iron", joined=True):
+    """The lamp's housing: 12 mm plates, one per named face of the 0.2 m cube round the light, joined into one mesh
+    (overlapping at the edges, as kit props are) or left as separate objects. All six shut the light in; leaving
+    the front out makes an open shade."""
+    kit.reset("t_lamp")
+    kit.root("t_lamp")
+    c, h, t = Vector((0, -0.1, 0.1)), 0.1, WALL_T
+    plates = {"bottom": ((0.2, 0.2, t), (0, 0, -h + t / 2)), "top": ((0.2, 0.2, t), (0, 0, h - t / 2)),
+              "back": ((0.2, t, 0.2), (0, h - t / 2, 0)), "front": ((0.2, t, 0.2), (0, -h + t / 2, 0)),
+              "left": ((t, 0.2, 0.2), (-h + t / 2, 0, 0)), "right": ((t, 0.2, 0.2), (h - t / 2, 0, 0))}
+    boxes = [kit.box(f"housing_{f}", plates[f][0], c + Vector(plates[f][1]), bevel=0, mat=mat) for f in faces]
+    if joined:
+        kit.join("housing", boxes)
+    kit.col("housing", (0.2, 0.2, 0.2), c)
+
+
+class LightEnclosureTests(unittest.TestCase):
+    """check's guard for spec Review Focus #3: a lamp's light (props.json `lights`) must not be shut in by the
+    prop's own shadow-casting meshes, or in Unity its shadows swallow the light."""
+
+    def test_light_inside_a_solid_cube_is_reported(self):
+        kit.reset("t_lamp")
+        kit.root("t_lamp")
+        kit.box("housing", (0.2, 0.2, 0.2), (0, -0.1, 0.1), bevel=0, mat="iron")
+        kit.col("housing", (0.2, 0.2, 0.2), (0, -0.1, 0.1))
+        problems = kit.check("t_lamp", spec=LAMP)
+        self.assertTrue(mentions(problems, "light 0", "shut in", "housing"), problems)
+
+    def test_light_inside_a_closed_hollow_housing_is_reported(self):
+        build_housing()
+        problems = kit.check("t_lamp", spec=LAMP)
+        self.assertTrue(mentions(problems, "light 0", "shut in", "housing"), problems)
+
+    def test_light_shut_in_by_separate_plates_is_reported(self):
+        build_housing(joined=False)
+        problems = kit.check("t_lamp", spec=LAMP)
+        self.assertTrue(mentions(problems, "light 0", "shut in", "housing_top", "housing_front"), problems)
+
+    def test_light_inside_an_open_shade_passes(self):
+        build_housing(faces=("bottom", "top", "back", "left", "right"))     # open toward the room
+        self.assertEqual(kit.check("t_lamp", spec=LAMP), [])
+
+    def test_light_inside_glass_that_casts_no_shadow_passes(self):
+        self.assertFalse(kit.table()["lantern_glass"]["shadows"])
+        build_housing(mat="lantern_glass")
+        self.assertEqual(kit.check("t_lamp", spec=LAMP), [])
+
+
 class NoteTests(unittest.TestCase):
     def test_the_four_notes_share_one_spec(self):
         spec = kit.props()

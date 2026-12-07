@@ -67,6 +67,7 @@ THIN_OVER = 0.002           # ... and at most max(10 %, 2 mm) thicker
 PIVOT_TOLERANCE = 0.005
 BOTTOM_TOLERANCE = 0.005
 COVER_MARGIN = 0.001     # a point closer than this to a box face does not count as covered
+ESCAPE_RAYS = 128        # directions tried from a lamp's light position: shut in when none gets out
 BUDGET_SMALL, BUDGET_LARGE, BUDGET_ROOM = 5000, 20000, 250000
 
 # The aging decal atlas (materials.json `aging`, baked by bake.py): AGING_SIZE px square; each region is
@@ -797,23 +798,28 @@ def _inside(point, lo, hi, margin=COVER_MARGIN):
     return all(lo[i] + margin < point[i] < hi[i] - margin for i in range(3))
 
 
-def _enclosed(point, verts, polys):
-    """True when `point` is inside the closed mesh (odd ray-crossing count along most of three directions)."""
-    if not polys:
-        return False
-    tree = BVHTree.FromPolygons([Vector(v) for v in verts], polys)
-    votes = 0
-    for d in (Vector((0.0, 0.0, 1.0)), Vector((0.57, -0.58, 0.58)), Vector((-0.6, 0.53, -0.6))):
-        d.normalize()
-        origin, hits = Vector(point), 0
-        for _ in range(64):
-            loc, _n, _i, _dist = tree.ray_cast(origin, d)
-            if loc is None:
-                break
-            hits += 1
-            origin = loc + d * 1e-5
-        votes += hits % 2
-    return votes >= 2
+def _sphere(n):
+    """`n` unit vectors spread evenly over the sphere (a Fibonacci lattice)."""
+    turn = math.pi * (3 - math.sqrt(5))
+    out = []
+    for i in range(n):
+        z = 1 - (2 * i + 1) / n
+        r = math.sqrt(1 - z * z)
+        out.append(Vector((r * math.cos(turn * i), r * math.sin(turn * i), z)))
+    return out
+
+
+def _shut_in(point, tree, owners):
+    """Names of the objects that shut `point` in: every ray from it hits the meshes in `tree`, so no light gets
+    out (empty when one escapes). `owners` maps a polygon index in the tree to its object's name. A ray test, not
+    a ray-crossing count: kit props join overlapping solids, whose internal faces make crossing parity wrong."""
+    names = set()
+    for d in _sphere(ESCAPE_RAYS):
+        loc, _n, index, _dist = tree.ray_cast(Vector(point), d)
+        if loc is None:
+            return []
+        names.add(owners[index])
+    return sorted(names)
 
 
 def _fmt(v):
@@ -829,7 +835,7 @@ def check(prop_id, spec=None):
     with its pivot within 5 mm, triangle budget (5000 small, 250000 room_shell, else 20000), material slots
     named in materials.json, emissive materials alone on their object, UVs on textured objects, every part and
     the body owning COL_ boxes, COL_ boxes covering no other clickable part's centre nor an anchored item, light
-    positions not inside a shadow-casting mesh, and nothing outside the root."""
+    positions not shut in by shadow-casting meshes (some ray from each gets out), and nothing outside the root."""
     source = spec if spec is not None else props()
     key = spec_key(prop_id)
     if key not in source:
@@ -951,12 +957,19 @@ def check(prop_id, spec=None):
     if lights:
         casting = [o for o in meshes
                    if all(m is None or m.name not in tbl or tbl[m.name]["shadows"] for m in o.data.materials)]
-        blockers = [(o, w, polys) for o, w, _, polys in _evaluated(casting, with_polys=True)]
+        verts, polys, owners = [], [], []
+        for o, w, _, ps in _evaluated(casting, with_polys=True):
+            base = len(verts)
+            verts += [Vector(v) for v in w]
+            polys += [tuple(base + i for i in p) for p in ps]
+            owners += [o.name] * len(ps)
+        tree = BVHTree.FromPolygons(verts, polys) if polys else None
         for k, light in enumerate(lights):
-            for o, w, polys in blockers:
-                if _enclosed(to_blender(light), w, polys):
-                    problems.append(f"light {k} at {_fmt(light)} (Unity frame) is inside '{o.name}', which casts "
-                                    f"shadows; keep the lamp's light position free")
+            names = _shut_in(to_blender(light), tree, owners) if tree else []
+            if names:
+                problems.append(f"light {k} at {_fmt(light)} (Unity frame) is shut in by shadow-casting "
+                                f"{', '.join(repr(n) for n in names)}: no ray from it gets out; keep the lamp's light "
+                                f"position open")
     return problems
 
 
