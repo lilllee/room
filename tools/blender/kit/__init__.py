@@ -346,8 +346,9 @@ def mat(name):
 
 
 def is_decal(entry):
-    """A transparent entry with baked maps: laid over another surface; its albedo's alpha is coverage."""
-    return bool(entry.get("transparent") and entry["maps"])
+    """An entry marked "decal" (transparent, with baked maps): laid over another surface; its albedo's alpha is
+    coverage. A transparent textured entry without the mark is glass."""
+    return bool(entry.get("decal"))
 
 
 def _as_mat(m):

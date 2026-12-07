@@ -661,6 +661,7 @@
    "shadows": false,
    "transparent": true,
    "alpha": 1.0,
+   "decal": true,
    "texture": "",
    "cutout": false,
    "emission_map": false,

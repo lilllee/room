@@ -352,6 +352,15 @@ class TableTests(unittest.TestCase):
         self.assertGreaterEqual(f0, 0.1)
         self.assertGreaterEqual(g["smoothness"], 0.85)
 
+    def test_a_decal_is_declared(self):
+        """Only an entry marked "decal" is laid over a surface; a transparent textured entry without the mark (a future
+        frosted or painted glass) stays glass. A decal is transparent and baked."""
+        self.assertTrue(kit.is_decal(kit.table()["aging"]))
+        self.assertFalse(kit.is_decal({"name": "frosted", "transparent": True, "maps": True}))
+        for e in kit.table().values():
+            if e.get("decal"):
+                self.assertTrue(e["transparent"] and e["maps"], e["name"])
+
     def test_decals_cast_no_shadow(self):
         for e in kit.table().values():
             if kit.is_decal(e):
