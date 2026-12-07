@@ -241,16 +241,25 @@ namespace Workshop.Tests
             AssertBakedMap(MaterialsOf($"{ArtRoot}/Props/gear_jar.prefab").FirstOrDefault(m => m.name == "jar_label"), "jar_label", "gear_jar");
         }
 
-        /// <summary>The room's old glass is dusty (materials.json dusty_glass), not clear: the boarded window's panes (in the
-        /// wall view the sconce's highlight on smooth panes bloomed into a warm orb) and the gear jar, which in clear
-        /// glass vanished at zoom_shelf and left its lid floating over the wheels.</summary>
-        [TestCase("window")]
-        [TestCase("gear_jar")]
-        public void OldGlass_IsDusty(string id)
+        /// <summary>The room's old glass is dusty, not clear. The boarded window's panes are dusty_glass: in the wall view the
+        /// sconce's highlight on smooth panes bloomed into a warm orb. The gear jar's glass is sooty_glass: in clear glass,
+        /// and then in dusty_glass, it vanished at zoom_shelf, leaving its lid over a streak of light.</summary>
+        [TestCase("window", "dusty_glass")]
+        [TestCase("gear_jar", "sooty_glass")]
+        public void OldGlass_IsDusty(string id, string glass)
         {
             var names = MaterialsOf($"{ArtRoot}/Props/{id}.prefab").Select(m => m.name).ToArray();
-            Assert.Contains("dusty_glass", names);
+            Assert.Contains(glass, names);
             Assert.IsFalse(names.Contains("clear_glass"), string.Join(", ", names));
+        }
+
+        /// <summary>The gear jar's glass lies under a film of soot and dust that thickens toward the jar's edges, where it is
+        /// seen edge-on (materials.json dust_film, shader Workshop/DustyGlass): its walls and outline show at zoom_shelf.</summary>
+        [Test]
+        public void GearJar_GlassShowsItsDustFilm()
+        {
+            var glass = MaterialsOf($"{ArtRoot}/Props/gear_jar.prefab").Single(m => m.name == "sooty_glass");
+            Assert.AreEqual("Workshop/DustyGlass", glass.shader.name);
         }
 
         /// <summary>

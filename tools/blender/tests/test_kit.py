@@ -352,16 +352,54 @@ class TableTests(unittest.TestCase):
         self.assertLess(g["alpha"] * max(g["color"]), 0.06, "no white fill (the milky glass added 0.17)")
 
     def test_old_glass_is_dusty(self):
-        """The room's old glass (the boarded window's panes, the gear jar): dusted over. Rougher than clear glass, so
-        the sconce (an unseen point light 3 m off) leaves a soft sheen on the window, not a blown-out glint (URP's
-        highlight peak grows as 1 / (1 - smoothness)^4: at 0.95 it bloomed into a warm orb), and a faint haze
-        that gives the jar a body round its wheels. Still glass: not metallic, transparent, near-neutral."""
+        """The boarded window's old panes: dusted over. Rougher than clear glass, so the sconce (an unseen point light
+        3 m off) leaves a soft sheen on the window, not a blown-out glint (URP's highlight peak grows as
+        1 / (1 - smoothness)^4: at 0.95 it bloomed into a warm orb). Still glass: not metallic, transparent,
+        near-neutral. (The gear jar's old glass is sooty_glass, below: an even haze left it a lid over a streak of
+        light.)"""
         g = kit.table()["dusty_glass"]
         self.assertEqual(g["metallic"], 0)
         self.assertTrue(g["transparent"] and not g["shadows"] and not g.get("decal"))
         self.assertLessEqual(g["smoothness"], 0.75)
         self.assertLessEqual(g["alpha"], 0.25)
         self.assertLess(max(g["color"]) - min(g["color"]), 0.06, "near-neutral")
+
+    def test_jar_glass_is_old_glass_under_a_film(self):
+        """The gear jar's old glass (sooty_glass) lies under a film of soot and dust ("dust_film"). The film thickens
+        toward the jar's edges, where it is seen edge-on (Workshop/DustyGlass in Unity), so the jar shows its walls and
+        outline at zoom_shelf. The film is darkish, so over the dark shelf the body stays glass, not a milky solid (a
+        light film at the same strength read as one). Slightly green, as old glass is. Still glass: not metallic,
+        transparent, casting no shadow."""
+        g = kit.table()["sooty_glass"]
+        self.assertIs(g.get("dust_film"), True)
+        self.assertEqual(g["metallic"], 0)
+        self.assertTrue(g["transparent"] and not g["shadows"] and not g.get("decal"))
+        self.assertTrue(0.15 <= g["alpha"] <= 0.3, g["alpha"])
+        self.assertLessEqual(max(g["color"]), 0.3, "a dark film")
+        self.assertLess(max(g["color"]) - min(g["color"]), 0.06, "near-neutral")
+
+    def test_a_dust_film_lies_on_glass(self):
+        for e in kit.table().values():
+            if e.get("dust_film"):
+                self.assertTrue(e["transparent"] and not kit.is_decal(e), e["name"])
+
+    def test_dust_film_preview_thickens_toward_grazing(self):
+        """The preview of a dust_film entry follows Workshop/DustyGlass. The film's share is not the table's alpha but
+        1 - (1 - alpha)^(1 / cos theta): the Mix over the diffuse film is driven by a POWER of (1 - alpha). A Fresnel
+        node (glass, IOR 1.5) dims what lies behind."""
+        kit.reset("t_mat")
+        g = kit.table()["sooty_glass"]
+        nt = kit.mat("sooty_glass").node_tree
+        out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+        self.assertEqual(out.inputs["Surface"].links[0].from_node.type, "ADD_SHADER")
+        film = next(n for n in nt.nodes if n.type == "MIX_SHADER" and n.inputs[2].is_linked
+                    and n.inputs[2].links[0].from_node.type == "BSDF_DIFFUSE")
+        self.assertTrue(film.inputs["Fac"].is_linked, "the film's share depends on the angle")
+        power = [n for n in nt.nodes if n.type == "MATH" and n.operation == "POWER"]
+        self.assertEqual(len(power), 1)
+        self.assertAlmostEqual(power[0].inputs[0].default_value, 1 - g["alpha"], places=5)
+        fresnel = next(n for n in nt.nodes if n.type == "FRESNEL")
+        self.assertAlmostEqual(fresnel.inputs["IOR"].default_value, 1.5, places=3)
 
     def test_a_decal_is_declared(self):
         """Only an entry marked "decal" is laid over a surface; a transparent textured entry without the mark (a future

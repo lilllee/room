@@ -7,8 +7,9 @@ Blender frame (kit docstring): metres, Z up, the front faces -Y; the origin is t
 bookshelf's gear_jar anchor stands it on the shelf).
 
 Construction: a turned glass jar (thick foot, straight wall, rounded shoulder, short neck) on its own object
-because glass casts no shadow in Unity; the glass is dusty (dusty_glass: in clear glass the jar vanished at
-zoom_shelf, leaving its lid floating over the wheels); a turned brass lid, its skirt a plain band under a bead, and a
+because glass casts no shadow in Unity; the glass is old, under a film of soot and dust that thickens toward its
+outline, where it is seen edge-on (sooty_glass, a dust_film: in clear glass, then in an even haze, the jar vanished
+at zoom_shelf, leaving its lid over a streak of light); a turned brass lid, its skirt a plain band under a bead, and a
 finial; on the band, a paper label reading '수리 대기' (obj.gear_jar; `jar_label`, its map baked by kit/bake.py)
 pasted round the side that faces the room, turned toward the zoom_shelf camera; inside,
 five clock wheels with real crossings (spokes) and a collet on one face (four brass, the ratchet iron) and a
@@ -210,7 +211,7 @@ def label():
 
 def build():
     kit.root(ID)
-    kit.lathe("jar_glass", GLASS, (0, 0, 0), segments=GLASS_SEGMENTS, mat="dusty_glass")
+    kit.lathe("jar_glass", GLASS, (0, 0, 0), segments=GLASS_SEGMENTS, mat="sooty_glass")
     lid = kit.lathe("jar_lid", LID, (0, 0, 0), segments=LID_SEGMENTS, mat="brass")
 
     radii = [WHEELS[name][1] for name, _, _ in ROW]

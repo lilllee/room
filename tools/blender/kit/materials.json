@@ -246,6 +246,22 @@
    "normal": ""
   },
   {
+   "name": "sooty_glass",
+   "color": [0.22, 0.26, 0.21],
+   "metallic": 0,
+   "smoothness": 0.85,
+   "maps": false,
+   "emission": [0, 0, 0],
+   "shadows": false,
+   "transparent": true,
+   "alpha": 0.25,
+   "dust_film": true,
+   "texture": "",
+   "cutout": false,
+   "emission_map": false,
+   "normal": ""
+  },
+  {
    "name": "dawn_glow",
    "color": [0, 0, 0],
    "metallic": 0,

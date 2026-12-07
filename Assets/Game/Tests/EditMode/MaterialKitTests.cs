@@ -26,11 +26,12 @@ namespace Workshop.Tests
         public void TearDown() => AssetDatabase.DeleteAsset(Temp);
 
         static string Row(string name, bool maps = false, bool transparent = false, string normal = "", float alpha = 0.2f,
-            bool decal = false) =>
+            bool decal = false, bool dustFilm = false) =>
             "{\"name\":\"" + name + "\",\"color\":[0.5,0.5,0.5],\"metallic\":0.35,\"smoothness\":0.55,\"maps\":" +
             (maps ? "true" : "false") + ",\"emission\":[0,0,0],\"shadows\":true,\"transparent\":" +
             (transparent ? "true,\"alpha\":" + alpha.ToString(System.Globalization.CultureInfo.InvariantCulture) : "false") +
-            (decal ? ",\"decal\":true" : "") + ",\"texture\":\"\",\"cutout\":false,\"normal\":\"" + normal + "\"}";
+            (decal ? ",\"decal\":true" : "") + (dustFilm ? ",\"dust_film\":true" : "") +
+            ",\"texture\":\"\",\"cutout\":false,\"normal\":\"" + normal + "\"}";
 
         static void WriteTable(params string[] rows) =>
             File.WriteAllText(TablePath, "{\"materials\":[" + string.Join(",", rows) + "]}");
@@ -350,6 +351,49 @@ namespace Workshop.Tests
             Assert.AreEqual(0.5f, AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/cream.mat").GetColor("_BaseColor").r, 1e-4f,
                 "cream, before the bad row, was not rewritten");
             Assert.IsNull(AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/walnut.mat"));
+        }
+
+        /// <summary>
+        /// An entry marked "dust_film" (the gear jar's old glass) draws with Workshop/DustyGlass: URP Lit's forward pass,
+        /// its film thickening toward grazing angles. It is written like any glass (URP Lit's properties, the table's
+        /// alpha, the highlight at full strength, the transparent queue); a material written as Lit before is switched
+        /// over, and glass without the mark stays Lit.
+        /// </summary>
+        [Test]
+        public void Apply_DustFilm_DrawsWithTheDustyGlassShader()
+        {
+            WriteTable(Row("sooty_glass", transparent: true, alpha: 0.25f));
+            MaterialKit.Apply(TablePath, KitDir, MatDir);
+            WriteTable(Row("sooty_glass", transparent: true, alpha: 0.25f, dustFilm: true), Row("clear_glass", transparent: true));
+            ApplyOverExisting();
+            var mat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/sooty_glass.mat");
+            Assert.AreEqual("Workshop/DustyGlass", mat.shader.name);
+            Assert.AreEqual(0.25f, mat.GetColor("_BaseColor").a, 1e-4f);
+            Assert.IsTrue(mat.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"), "the highlight is not scaled by alpha");
+            Assert.IsTrue(mat.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+            Assert.GreaterOrEqual(mat.renderQueue, (int)UnityEngine.Rendering.RenderQueue.Transparent);
+            Assert.AreEqual("Universal Render Pipeline/Lit",
+                AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/clear_glass.mat").shader.name);
+        }
+
+        /// <summary>A dust film lies on glass: an opaque entry or a decal marked "dust_film" is a table error.</summary>
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        public void Apply_DustFilm_IsOnGlassOnly(bool transparent, bool decal)
+        {
+            WriteTable(Row("film", maps: decal, transparent: transparent, alpha: 0.25f, decal: decal, dustFilm: true));
+            Assert.Throws<System.InvalidOperationException>(() => MaterialKit.Apply(TablePath, KitDir, MatDir));
+        }
+
+        /// <summary>The dust film's shader compiles for this editor's graphics API, without errors.</summary>
+        [Test]
+        public void DustyGlassShader_Compiles()
+        {
+            var shader = Shader.Find("Workshop/DustyGlass");
+            Assert.IsNotNull(shader);
+            Assert.IsFalse(ShaderUtil.ShaderHasError(shader),
+                string.Join("; ", ShaderUtil.GetShaderMessages(shader).Select(m => m.message)));
+            Assert.IsTrue(shader.isSupported);
         }
 
         /// <summary>A surface that gives light (bulb, lantern glass, the dawn glow) takes no shadows: the light sits

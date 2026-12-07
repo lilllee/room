@@ -17,6 +17,10 @@ namespace Workshop.EditorTools
         public const string DefaultKitDir = "Assets/Game/Art/Textures/kit";
         public const string DefaultMaterialsDir = "Assets/Game/Art/Materials";
         const string ClueTextureDir = "Assets/Game/Art/Textures";
+        const string LitShader = "Universal Render Pipeline/Lit";
+        /// <summary>URP Lit's forward pass under a dust film (Assets/Game/Art/Shaders/DustyGlass.shader), for an entry
+        /// marked <see cref="Entry.dust_film"/>.</summary>
+        public const string DustyGlassShader = "Workshop/DustyGlass";
 
         [Serializable]
         public class Entry
@@ -47,6 +51,11 @@ namespace Workshop.EditorTools
             /// <summary>True: surfaces in this material take no shadows (URP Lit's _RECEIVE_SHADOWS_OFF). For the clock
             /// faces, which room lights graze, so a shadow-map texel smears across the clue. Absent means false.</summary>
             public bool receive_shadows_off;
+            /// <summary>True (glass only): its alpha is a film of soot and dust seen face-on. Seen at an angle theta the
+            /// film stops 1 - (1 - alpha)^(1/cos theta) of the light, and the glass passes less by Fresnel, so a round jar's
+            /// walls thicken toward its outline, where they are seen edge-on (shader <see cref="DustyGlassShader"/>).
+            /// Absent means false.</summary>
+            public bool dust_film;
 
             public bool Emissive => emission != null && emission.Any(c => c > 0f);
         }
@@ -94,6 +103,10 @@ namespace Workshop.EditorTools
                 yield return $"'{e.name}': a transparent entry needs an alpha in (0, 1], got {e.alpha}";
             if (e.decal && !(e.transparent && e.maps))
                 yield return $"'{e.name}': a decal is transparent with maps";
+            if (e.dust_film && !(e.transparent && !e.decal))
+                yield return $"'{e.name}': a dust film lies on glass (transparent, not a decal)";
+            if (e.dust_film && Shader.Find(DustyGlassShader) == null)
+                yield return $"'{e.name}': its shader {DustyGlassShader} was not found";
         }
 
         static string Channels(float[] values) => values == null ? "none" : $"[{string.Join(", ", values)}]";
@@ -103,8 +116,11 @@ namespace Workshop.EditorTools
             string path = $"{materialsDir}/{e.name}.mat";
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             bool isNew = mat == null;
+            var shader = Shader.Find(e.dust_film ? DustyGlassShader : LitShader);
             if (isNew)
-                mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                mat = new Material(shader);
+            else if (mat.shader != shader)
+                mat.shader = shader;     // same properties: everything below rewrites them
 
             var rgb = e.color;
             float alpha = e.transparent ? e.alpha : 1f;

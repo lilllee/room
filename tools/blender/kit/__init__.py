@@ -331,7 +331,10 @@ def mat(name):
             diffuse.inputs["Color"].default_value = (*color, 1)
             glass = N("ShaderNodeMixShader")
             glass.inputs["Fac"].default_value = entry["alpha"]
-            L(N("ShaderNodeBsdfTransparent").outputs["BSDF"], glass.inputs[1])
+            behind = N("ShaderNodeBsdfTransparent").outputs["BSDF"]
+            if entry.get("dust_film"):
+                behind = _dust_film(N, L, entry["alpha"], glass.inputs["Fac"], behind)
+            L(behind, glass.inputs[1])
             L(diffuse.outputs["BSDF"], glass.inputs[2])
             bsdf.inputs["Base Color"].default_value = (0, 0, 0, 1)    # the Principled carries the highlight only
             add = N("ShaderNodeAddShader")
@@ -343,6 +346,43 @@ def mat(name):
         bsdf.inputs["Emission Color"].default_value = (*glow, 1)
         bsdf.inputs["Emission Strength"].default_value = 1.0
     return m
+
+
+def _dust_film(N, L, alpha, share, behind):
+    """Workshop/DustyGlass's two terms in a preview (materials.json "dust_film"): seen at an angle theta the film's
+    share is 1 - (1 - alpha)^(1 / cos theta), fed to `share`; and the glass passes only what it does not reflect
+    (Fresnel, IOR 1.5; the reflection itself is the Principled's). Returns `behind` dimmed by that."""
+    geo = N("ShaderNodeNewGeometry")
+    cos = N("ShaderNodeVectorMath")
+    cos.operation = "DOT_PRODUCT"
+    L(geo.outputs["Normal"], cos.inputs[0])
+    L(geo.outputs["Incoming"], cos.inputs[1])
+    nv = N("ShaderNodeMath")
+    nv.operation = "MAXIMUM"           # never quite edge-on, as in the shader
+    nv.inputs[1].default_value = 0.05
+    L(cos.outputs["Value"], nv.inputs[0])
+    crossings = N("ShaderNodeMath")
+    crossings.operation = "DIVIDE"
+    crossings.inputs[0].default_value = 1.0
+    L(nv.outputs[0], crossings.inputs[1])
+    kept = N("ShaderNodeMath")
+    kept.operation = "POWER"
+    kept.inputs[0].default_value = 1 - alpha
+    L(crossings.outputs[0], kept.inputs[1])
+    film = N("ShaderNodeMath")
+    film.operation = "SUBTRACT"
+    film.inputs[0].default_value = 1.0
+    L(kept.outputs[0], film.inputs[1])
+    L(film.outputs[0], share)
+    fresnel = N("ShaderNodeFresnel")
+    fresnel.inputs["IOR"].default_value = 1.5
+    black = N("ShaderNodeEmission")
+    black.inputs["Strength"].default_value = 0.0
+    dim = N("ShaderNodeMixShader")
+    L(fresnel.outputs["Fac"], dim.inputs["Fac"])
+    L(behind, dim.inputs[1])
+    L(black.outputs["Emission"], dim.inputs[2])
+    return dim.outputs["Shader"]
 
 
 def is_decal(entry):
