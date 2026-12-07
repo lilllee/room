@@ -53,9 +53,9 @@ tools/unity.sh run Workshop.EditorTools.RoomBuilder.Build
 1. `run.sh`는 화면 없는 Blender에서 모델을 만들고, 자기 검사(`check`)를 통과할 때만 `Models/<id>.fbx`로 내보냅니다. 미리보기는 `tools/blender/out/<id>/`에 저장됩니다.
 2. `PropModels.Build`는 재질표대로 `Materials`를 맞춘 뒤 모델마다 `Props/<id>.prefab`(벽과 바닥은 `Room/room_shell.prefab`, 쪽지는 `note.fbx` 하나로 `note1`~`note4`)을 다시 만듭니다. 모델의 `COL_` 상자는 BoxCollider가 되고, 이 프리팹에는 `placeholder` 라벨이 붙지 않습니다.
 3. `RoomBuilder.Build`로 방을 다시 생성합니다.
-4. 확인은 `tools/unity.sh run Workshop.EditorTools.ViewCapture.CaptureAll`로 합니다(`WORKSHOP_CAPTURE_SIZE`, `WORKSHOP_CAPTURE_DIR`). 시점마다 PNG 하나와, 크랭크를 꽂고 첫 기호에 불이 들어온 오르골 연주 장면 `zoom_desk_tune.png`를 저장합니다.
+4. 확인은 `tools/unity.sh run Workshop.EditorTools.ViewCapture.CaptureAll`로 합니다(`WORKSHOP_CAPTURE_SIZE`, `WORKSHOP_CAPTURE_DIR`). 시점마다 PNG 하나와, 크랭크를 꽂고 첫 기호에 불이 들어온 오르골 연주 장면 `zoom_desk_tune.png`를 저장합니다. 퍼즐이 풀려 열린 모습도 함께 저장합니다. `zoom_shelf_open`, `zoom_desk_open`, `zoom_clock_open`, `zoom_safe_open`은 각 근접 시점에서 그 퍼즐의 플래그만 켠 장면(열린 부위와 드러난 물건)이고, `wall_n_door_open`은 엔딩처럼 문이 열린 북쪽 벽입니다.
 
-크기, 부위 피벗, 다른 소품이 올라가는 자리는 `tools/blender/spec/props.json`에, 재질 이름은 `tools/blender/kit/materials.json`에 있습니다. 스타일과 공용 모듈(`tools/blender/kit`) 사용법은 `tools/blender/props/music_box.py`를 기준으로 합니다. Unity 배치 실행은 에디터가 닫혀 있을 때만 합니다.
+크기, 부위 피벗, 다른 소품이 올라가는 자리는 `tools/blender/spec/props.json`에, 재질 이름은 `tools/blender/kit/materials.json`에 있습니다. `maps`가 켜진 재질의 텍스처(`Textures/kit/<이름>_albedo.png`, `_normal.png`)는 `Blender -b --factory-startup --python tools/blender/kit/bake.py -- <이름>`으로 다시 굽습니다. 쪽지의 글씨(`note`), 병뚜껑 라벨(`jar_label`), 방의 때와 그을음·기름 얼룩 데칼(`aging`, 영역은 `kit.AGING`)도 여기서 나옵니다. 스타일과 공용 모듈(`tools/blender/kit`) 사용법은 `tools/blender/props/music_box.py`를 기준으로 합니다. Unity 배치 실행은 에디터가 닫혀 있을 때만 합니다.
 
 ## 임시 외형 다시 만들기
 
