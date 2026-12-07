@@ -351,6 +351,18 @@ class TableTests(unittest.TestCase):
         self.assertLess(max(g["color"]) - min(g["color"]), 0.06, "near-neutral")
         self.assertLess(g["alpha"] * max(g["color"]), 0.06, "no white fill (the milky glass added 0.17)")
 
+    def test_old_glass_is_dusty(self):
+        """The room's old glass (the boarded window's panes, the gear jar): dusted over. Rougher than clear glass, so
+        the sconce (an unseen point light 3 m off) leaves a soft sheen on the window, not a blown-out glint (URP's
+        highlight peak grows as 1 / (1 - smoothness)^4: at 0.95 it bloomed into a warm orb), and a faint haze
+        that gives the jar a body round its wheels. Still glass: not metallic, transparent, near-neutral."""
+        g = kit.table()["dusty_glass"]
+        self.assertEqual(g["metallic"], 0)
+        self.assertTrue(g["transparent"] and not g["shadows"] and not g.get("decal"))
+        self.assertLessEqual(g["smoothness"], 0.75)
+        self.assertLessEqual(g["alpha"], 0.25)
+        self.assertLess(max(g["color"]) - min(g["color"]), 0.06, "near-neutral")
+
     def test_a_decal_is_declared(self):
         """Only an entry marked "decal" is laid over a surface; a transparent textured entry without the mark (a future
         frosted or painted glass) stays glass. A decal is transparent and baked."""

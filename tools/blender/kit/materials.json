@@ -231,6 +231,21 @@
    "normal": ""
   },
   {
+   "name": "dusty_glass",
+   "color": [0.4, 0.41, 0.39],
+   "metallic": 0,
+   "smoothness": 0.7,
+   "maps": false,
+   "emission": [0, 0, 0],
+   "shadows": false,
+   "transparent": true,
+   "alpha": 0.18,
+   "texture": "",
+   "cutout": false,
+   "emission_map": false,
+   "normal": ""
+  },
+  {
    "name": "dawn_glow",
    "color": [0, 0, 0],
    "metallic": 0,

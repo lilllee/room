@@ -7,14 +7,18 @@ Blender frame (kit docstring): metres, Z up, the front faces -Y; the origin is t
 bookshelf's gear_jar anchor stands it on the shelf).
 
 Construction: a turned glass jar (thick foot, straight wall, rounded shoulder, short neck) on its own object
-because clear_glass casts no shadow in Unity; a turned brass lid, its skirt a plain band under a bead, and a
+because glass casts no shadow in Unity; the glass is dusty (dusty_glass: in clear glass the jar vanished at
+zoom_shelf, leaving its lid floating over the wheels); a turned brass lid, its skirt a plain band under a bead, and a
 finial; on the band, a paper label reading '수리 대기' (obj.gear_jar; `jar_label`, its map baked by kit/bake.py)
 pasted round the side that faces the room, turned toward the zoom_shelf camera; inside,
 five clock wheels with real crossings (spokes) and a collet on one face (four brass, the ratchet iron) and a
-pinion on its arbor: the great wheel and the ratchet lie flat on the foot, the small spare wheel lies on the great
-wheel, the centre and third wheels lean against the wall, the pinion lies on the foot; all placed by measurement
-inside the glass (CLEAR off it), and build() raises if any two of them touch. No bevels: the glass and the lid are
-turned profiles, smooth-shaded; the wheels are flat-cut plates with square edges, as clock wheels are.
+pinion on its arbor. The wheels are sorted by size (obj.gear_jar): they stand on their rims in a row turned to the
+zoom_shelf camera, the largest at the back leaning on the glass and each smaller one in front leaning on the one
+behind it, stepping to the right, so each shows above and beside the next. (That camera looks up at the jar from
+below the shelf: wheels lying flat on the foot never showed.) The pinion lies on the foot in front, to the left.
+All placed by measurement inside the glass (CLEAR off it), and build() raises if any two of them touch. No bevels:
+the glass and the lid are turned profiles, smooth-shaded; the wheels are flat-cut plates with square edges, as clock
+wheels are.
 """
 import math
 
@@ -46,6 +50,11 @@ CLEAR = 0.0008                    # gap kept between a wheel and the glass
 WHEELS = {"great": ("brass", 0.031, 24, 0.0022, 4), "ratchet": ("iron", 0.021, 20, 0.0026, 4),
           "centre": ("brass", 0.033, 26, 0.0020, 5), "third": ("brass", 0.019, 18, 0.0018, 4),
           "spare": ("brass", 0.0125, 15, 0.0016, 4)}
+# The row, back to front: (wheel, metres to the camera's right of the jar's axis, lean back from upright in degrees).
+ROW = [("centre", -0.021, 12), ("great", -0.005, 14), ("ratchet", 0.014, 15), ("third", 0.026, 17),
+       ("spare", 0.037, 19)]
+ROW_HEADING = LABEL_FACING + math.pi    # the row leans away from the zoom_shelf camera
+PINION_AT = (-0.026, -0.040)            # in the row's frame: (to the camera's right, back); arbor across the row
 PINION = (0.0042, 8, 0.011, 0.0010, 0.030)        # leaf tip radius, leaves, length, arbor radius, arbor length
 
 
@@ -100,12 +109,6 @@ def place_wheel(name, matrix):
     return bm
 
 
-def lying(name, x, y, base=FLOOR_Z):
-    """Flat on the jar's floor (or on the wheel under it, `base` its top face), collet up."""
-    t = WHEELS[name][3]
-    return place_wheel(name, Matrix.Translation((x, y, base + t / 2)))
-
-
 def pinion(x, y, heading):
     """A loose steel pinion on its arbor, lying on its leaves on the floor, arbor along `heading`."""
     r, leaves, length, ar, al = PINION
@@ -130,27 +133,35 @@ def pinion(x, y, heading):
     return bm
 
 
-def leaning(name, heading, tilt):
-    """Standing on its rim and leaning back against the wall at `heading` (radians; pi/2 = the back), its collet
-    facing into the jar. Pushed out until its farthest point is CLEAR inside the glass."""
-    _, r_tip, _, t, _ = WHEELS[name]
+def inside_glass(v):
+    """Whether point `v` is CLEAR inside the glass's inner surface (with its rounded inner foot)."""
+    limit = WALL_R if v.z >= 0.016 else 0.066 + (v.z - FLOOR_Z) / (0.016 - FLOOR_Z) * (WALL_R - 0.066)
+    return math.hypot(v.x, v.y) <= limit - CLEAR
+
+
+def row_frame():
+    """The row's frame: local +X to the zoom_shelf camera's right, +Y away from it (toward ROW_HEADING)."""
+    return Matrix.Rotation(ROW_HEADING - math.pi / 2, 4, "Z")
+
+
+def leaning(name, heading, tilt, across=0.0, behind=()):
+    """Standing on its rim and leaning back toward `heading` (radians; pi/2 = the back), its collet facing into the
+    jar, `across` metres to the right of the jar's axis as seen from the front of the lean. Set as far back as it
+    goes: every point CLEAR inside the glass and clear of the wheels `behind` (bmeshes), so it leans on the glass or
+    on the wheel behind it."""
     a = math.radians(tilt)
     # Upright plate facing -Y, tilted back by `a`, rim on the floor.
     lean = Matrix.Rotation(math.pi / 2 - a, 4, "X")           # plate normal +Z -> -Y and up: top leans to +Y
     turn = Matrix.Rotation(heading - math.pi / 2, 4, "Z")
-
-    def inside(v):          # the glass's inner surface, with its rounded inner foot
-        limit = WALL_R if v.z >= 0.016 else 0.066 + (v.z - FLOOR_Z) / (0.016 - FLOOR_Z) * (WALL_R - 0.066)
-        return math.hypot(v.x, v.y) <= limit - CLEAR
-
-    for y in [i * 0.0005 for i in range(140, -1, -1)]:
-        m = turn @ Matrix.Translation((0, y, 0.05)) @ lean
+    trees = [BVHTree.FromBMesh(b) for b in behind]
+    for y in [i * 0.0005 for i in range(140, -141, -1)]:
+        m = turn @ Matrix.Translation((across, y, 0.05)) @ lean
         bm = place_wheel(name, m)
         drop = FLOOR_Z - min(v.co.z for v in bm.verts)          # rest the lowest tooth on the floor
-        ok = all(inside(v.co + Vector((0, 0, drop))) for v in bm.verts)
+        bmesh.ops.translate(bm, vec=(0, 0, drop), verts=bm.verts)
+        if all(inside_glass(v.co) for v in bm.verts) and not any(BVHTree.FromBMesh(bm).overlap(t) for t in trees):
+            return bm
         bm.free()
-        if ok:
-            return place_wheel(name, Matrix.Translation((0, 0, drop)) @ m)
     raise RuntimeError(f"gear_jar: the {name} wheel does not fit leaning at {heading:.2f}")
 
 
@@ -199,13 +210,19 @@ def label():
 
 def build():
     kit.root(ID)
-    kit.lathe("jar_glass", GLASS, (0, 0, 0), segments=GLASS_SEGMENTS, mat="clear_glass")
+    kit.lathe("jar_glass", GLASS, (0, 0, 0), segments=GLASS_SEGMENTS, mat="dusty_glass")
     lid = kit.lathe("jar_lid", LID, (0, 0, 0), segments=LID_SEGMENTS, mat="brass")
 
-    bms = {"great": lying("great", -0.022, -0.021), "ratchet": lying("ratchet", 0.034, -0.016),
-           "spare": lying("spare", -0.022 + 0.0115, -0.021 + 0.013, FLOOR_Z + WHEELS["great"][3] + 0.00005),
-           "pinion": pinion(0.0, -0.054, math.radians(8)),
-           "centre": leaning("centre", math.pi / 2, 13), "third": leaning("third", math.radians(152), 16)}
+    radii = [WHEELS[name][1] for name, _, _ in ROW]
+    if radii != sorted(radii, reverse=True):
+        raise RuntimeError("gear_jar: the row of wheels is not sorted by size, largest at the back")
+    bms = {}
+    for name, across, tilt in ROW:
+        bms[name] = leaning(name, ROW_HEADING, tilt, across, list(bms.values()))
+    at = row_frame() @ Vector((*PINION_AT, 0))
+    bms["pinion"] = pinion(at.x, at.y, ROW_HEADING - math.pi / 2)
+    if not all(inside_glass(v.co) for v in bms["pinion"].verts):
+        raise RuntimeError("gear_jar: the pinion is not inside the glass")
     clash = overlapping(list(bms.values()))
     if clash:
         names = list(bms)
@@ -214,7 +231,7 @@ def build():
     for name, bm in bms.items():
         wheels.append(kit.from_bmesh(f"{name}_wheel", bm, mat=WHEELS[name][0] if name in WHEELS else "iron"))
     kit.join("jar", [lid, label()] + wheels)
-    # Glass alone: clear_glass casts no shadow, and that is per renderer in Unity.
+    # Glass alone: glass casts no shadow, and that is per renderer in Unity.
     kit.col("jar", (0.145, 0.145, 0.215), (0, 0, 0.1075))
 
 
@@ -222,7 +239,9 @@ def render():
     mid = Vector((0, 0, 0.09))
     return kit.render(ID, shots=("front", "three_quarter", "close",
                                  ("inside", mid + Vector((0.10, -0.22, 0.30)), mid + Vector((0, 0, -0.04)), 60),
-                                 ("game", Vector((-0.74, -2.1, 0.08)), mid, 110),
+                                 # On the zoom_shelf camera's sightline (it is 2.1 m out, 0.74 m left and 0.315 m
+                                 # below the foot, looking up into the jar), a fifth of the way: above the stage floor.
+                                 ("game", mid + 0.2 * (Vector((-0.74, -2.1, -0.315)) - mid), mid, 22),
                                  ("back", mid + Vector((0.12, 0.17, 0.10)), mid, 50),
                                  ("foot", Vector((0.22, -0.26, 0.012)), Vector((0, 0, 0.02)), 60),
                                  ("label", Vector((-0.12, -0.30, 0.20)), Vector((-0.017, -0.064, 0.181)), 70)))

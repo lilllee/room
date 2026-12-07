@@ -7,7 +7,7 @@ spot (props.json light, 15 cm out from the wall) sits in front of the stool, cle
 
 Construction, back to front: the dawn_glow pane (its own object: emissive, no shadows) at the back of the
 opening; weathered planks nailed across it outside, with gaps; two sashes (upper outer, lower inner, meeting
-rails overlapping) with glazing bars, four panes each, the glass on its own clear_glass object; parting and staff
+rails overlapping) with glazing bars, four panes each, the glass (dusty) on its own object; parting and staff
 beads; a box of linings round the opening; a mitred architrave on the front; the stool and its apron below.
 """
 import bmesh
@@ -105,7 +105,8 @@ def build():
     planks = kit.from_bmesh("boards", bm, mat="walnut")
     kit.uv_box(planks, grain="X")
 
-    kit.join("window_glass", [kit.box("glass", size, centre, bevel=0, mat="clear_glass") for size, centre in (g_up, g_lo)])
+    # Dusty old glass, not clear_glass: the panes face the room's sconce, whose highlight on smooth glass bloomed.
+    kit.join("window_glass", [kit.box("glass", size, centre, bevel=0, mat="dusty_glass") for size, centre in (g_up, g_lo)])
     kit.decal("dawn_glow_pane", (2 * OPEN_X + 0.02, z1 - z0 + 0.02), (0, GLOW_Y, (z0 + z1) / 2), (0, -1, 0),
               "dawn_glow")
 

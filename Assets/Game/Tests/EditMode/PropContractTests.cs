@@ -241,6 +241,18 @@ namespace Workshop.Tests
             AssertBakedMap(MaterialsOf($"{ArtRoot}/Props/gear_jar.prefab").FirstOrDefault(m => m.name == "jar_label"), "jar_label", "gear_jar");
         }
 
+        /// <summary>The room's old glass is dusty (materials.json dusty_glass), not clear: the boarded window's panes (in the
+        /// wall view the sconce's highlight on smooth panes bloomed into a warm orb) and the gear jar, which in clear
+        /// glass vanished at zoom_shelf and left its lid floating over the wheels.</summary>
+        [TestCase("window")]
+        [TestCase("gear_jar")]
+        public void OldGlass_IsDusty(string id)
+        {
+            var names = MaterialsOf($"{ArtRoot}/Props/{id}.prefab").Select(m => m.name).ToArray();
+            Assert.Contains("dusty_glass", names);
+            Assert.IsFalse(names.Contains("clear_glass"), string.Join(", ", names));
+        }
+
         /// <summary>
         /// The room has aged (grime, soot, scuffs, worn paths) and the coat is oil-stained (obj.coat): both carry the aging
         /// decals, which cast no shadow (they lie a millimetre off their surface).
