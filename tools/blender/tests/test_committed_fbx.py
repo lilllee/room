@@ -1,6 +1,6 @@
 """Guard: no committed FBX under Assets/ embeds an absolute path (home directory, drive letter).
 
-Blender's FBX exporter writes texture file paths; kit.export strips them (path_mode STRIP). Models exported
+Blender's FBX exporter writes texture file paths; kit.export empties the image nodes during export. Models exported
 before that fix, or by hand, carry them; re-export with tools/blender/build_all.sh.
 """
 import os

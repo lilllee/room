@@ -541,7 +541,9 @@ class HelperTests(unittest.TestCase):
         mat = bpy.data.objects["body"].data.materials[0]
         tex_nodes = [n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"]
         self.assertTrue(tex_nodes, "the prop must use a textured kit material or this test proves nothing")
-        with tempfile.TemporaryDirectory(dir=os.path.join(kit.REPO, "tools", "blender", "out")) as out:
+        scratch = os.path.join(kit.REPO, "tools", "blender", "out")   # git-ignored: absent on a clean checkout
+        os.makedirs(scratch, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as out:
             path = kit.export("t_good", out_dir=out)
             with open(path, "rb") as f:
                 data = f.read()
