@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Unity 실행 파일: `/Applications/Unity/Hub/Editor/6000.6.12f1/Unity.app/Contents/MacOS/Unity`. 프로젝트 루트는 `/Users/ijunho/Documents/project/game`(Assets/, Packages/, ProjectSettings/, docs/, tools/가 같은 레벨).
+- Unity 실행 파일: `/Applications/Unity/Hub/Editor/6000.6.12f1/Unity.app/Contents/MacOS/Unity`. 프로젝트 루트는 `~/Documents/project/game`(Assets/, Packages/, ProjectSettings/, docs/, tools/가 같은 레벨).
 - 씬과 에셋은 에디터 스크립트로만 만든다. `.unity`, `.asset`, `.prefab`을 손으로 편집하지 않는다. 생성 스크립트를 고치고 다시 실행한다. **예외:** `Assets/Game/Art/` 아래의 외형 프리팹은 사용자가 언제든 교체할 수 있는 영역이다. 생성 스크립트는 이 프리팹이 없을 때만 임시 외형을 만들고, 이미 있으면 절대 덮어쓰지 않는다.
 - 기준 해상도 1920×1080. 16:10과 21:9에서도 UI가 깨지거나 클릭 영역이 어긋나지 않는다.
 - 조작은 마우스만 쓴다.
@@ -65,7 +65,7 @@ tools/
 
 - [ ] **Step 1:** `git init`, `.gitignore` 작성, `docs/`를 첫 커밋으로 올린다.
 - [ ] **Step 2:** Windows 빌드 모듈을 설치한다. `"/Applications/Unity Hub.app/Contents/MacOS/Unity Hub" -- --headless install-modules --version 6000.6.12f1 -m windows-mono`. 성공 기준: `ls /Applications/Unity/Hub/Editor/6000.6.12f1/PlaybackEngines`에 `WindowsStandaloneSupport`가 보인다. 실패하면 사용자에게 Hub에서 "Windows Build Support (Mono)"를 추가해 달라고 요청하고, Task 14 전까지만 해결되면 된다.
-- [ ] **Step 3:** `Unity -batchmode -quit -createProject /Users/ijunho/Documents/project/game -logFile Logs/create.log`로 프로젝트를 만든다. 성공 기준: `ProjectSettings/ProjectVersion.txt`에 `6000.6.12f1`이 있다.
+- [ ] **Step 3:** `Unity -batchmode -quit -createProject ~/Documents/project/game -logFile Logs/create.log`로 프로젝트를 만든다. 성공 기준: `ProjectSettings/ProjectVersion.txt`에 `6000.6.12f1`이 있다.
 - [ ] **Step 4:** `Bootstrap.InstallPackages()`를 작성한다. `PackageManager.Client.AddAndRemove`로 `com.unity.render-pipelines.universal`, `com.unity.inputsystem`, `com.unity.localization`, `com.unity.test-framework`를 추가하고 요청이 끝날 때까지 대기한다. 이어서 PlayerSettings의 Active Input Handling을 Input System 전용으로, 회사명을 `KnowWhereSoft`로, 제품명을 `The Clockmaker's Workshop`으로 설정한다. 실행: `tools/unity.sh run Workshop.EditorTools.Bootstrap.InstallPackages`
 - [ ] **Step 5:** asmdef 5개를 만든다. Core는 엔진 참조를 허용하되 Runtime을 참조하지 않는다. Runtime은 Core, InputSystem, Localization, URP를 참조한다. Editor는 Editor 플랫폼 전용이다. 테스트 두 개는 `UNITY_INCLUDE_TESTS`를 조건으로 한다. 여기에 `SmokeTest.Passes()`를 추가한다.
 - [ ] **Step 6:** `tools/unity.sh test EditMode`를 실행한다. 기대 결과: `Passed: 1 Failed: 0`
