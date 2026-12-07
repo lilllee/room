@@ -64,10 +64,11 @@ namespace Workshop.Tests
         public void Capture_AddsTheOpenShots_EachContainerCloseUpWithItsPuzzleSolved_AndTheDoorOpen()
         {
             CollectionAssert.AreEquivalent(
-                new[] { "zoom_shelf_open", "zoom_desk_open", "zoom_clock_open", "zoom_safe_open", "wall_n_door_open" },
+                new[] { "zoom_shelf_open", "zoom_desk_open", "zoom_clock_open", "zoom_safe_open", "zoom_painting_open",
+                        "wall_n_door_open" },
                 ViewCapture.OpenShots.Select(s => s.Shot),
-                "the bookshelf panel, drawer, clock case and safe each get an open shot, and the north wall shows the door " +
-                "swung open as the ending does");
+                "the bookshelf panel, drawer, clock case and safe each get an open shot, the painting shows its lens with " +
+                "'10:15' as the magnifier reveals it, and the north wall shows the door swung open as the ending does");
             RoomBuilder.Build(new RoomBuilder.Options(ArtRoot, ScenePath));
 
             ViewCapture.Capture(ScenePath, OutDir, 320, 180);
