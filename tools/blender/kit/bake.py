@@ -666,19 +666,21 @@ def brass(T, e):
 
 def steel(T, e):
     """Hand-tool steel (hammer head, pliers, saw frame, screwdriver and file blades): forged, then ground and
-    filed bright, and polished further where the hand holds it. Fine grinding lines along the part, cross-file
-    marks in patches, a grey-blue oxide bloom in patches of a few millimetres to a couple of centimetres, and
-    specks of rust where it has stood damp. Nothing broader than a couple of centimetres."""
+    filed bright, and polished further where the hand holds it. Fine grinding lines along the part dominate, with
+    cross-file marks in patches. Oxide is the exception, not a cover: a few soft grey-blue clouds a centimetre or
+    two across, where the steel stood damp and the hand seldom reaches, and sparse specks of rust, a little denser
+    in them. Nothing broader than a couple of centimetres."""
     n = T.n
     grind = T.noise(120, n / 2, slope=0.2, stretch=30, angle=0.0)
     filed = T.noise(80, n / 3, slope=0.3, stretch=12, angle=0.9) * smoothstep(0.3, 1.2, T.noise(25, 80, slope=0.8))
-    oxide = smoothstep(-0.2, 1.6, T.noise(25, 100, slope=1.0) + 0.3 * T.noise(80, 260, slope=0.5))
-    specks = np.clip(T.blur(T.impulses(0.0004 * (0.3 + oxide)), 0.8) * 4.0, 0, 1)
+    # Only the noise's rare peaks (a few % of the tile), with a wide soft rim: clouds, not blotches.
+    oxide = smoothstep(1.5, 2.9, T.noise(20, 70, slope=1.2) + 0.15 * T.noise(80, 260, slope=0.5))
+    specks = np.clip(T.blur(T.impulses(0.0001 * (0.25 + 5 * oxide)), 0.8) * 4.0, 0, 1)
     lin = to_lin(e["color"])[None, None, :] * np.ones((n, n, 1))
-    lin *= (1 + 0.06 * grind + 0.04 * filed)[..., None]
-    lin = mix(lin, lin * np.array([0.62, 0.64, 0.70]), 0.8 * oxide)
-    lin = mix(lin, to_lin((0.32, 0.17, 0.09)), 0.8 * specks)
-    gloss = 0.04 * grind + 0.03 * filed - 0.12 * oxide - 0.3 * specks
+    lin *= (1 + 0.07 * grind + 0.04 * filed)[..., None]
+    lin = mix(lin, lin * np.array([0.70, 0.72, 0.78]), 0.7 * oxide)
+    lin = mix(lin, to_lin((0.32, 0.17, 0.09)), 0.7 * specks)
+    gloss = 0.04 * grind + 0.03 * filed - 0.10 * oxide - 0.3 * specks
     height = 0.000004 * grind + 0.000003 * filed - 0.00002 * specks
     return lin, gloss, height
 

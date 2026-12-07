@@ -99,6 +99,23 @@ class AgedBrassTests(unittest.TestCase):
         self.assertLess(sat[dark].mean(), sat[bright].mean())
 
 
+class SteelTests(unittest.TestCase):
+    """Hand-tool steel reads as ground steel: the grinding lines dominate and oxide is rare and soft. An even cover of
+    dark blotches (35 % of the tile) made the hammer head read as granite or camouflage."""
+
+    def test_oxide_is_rare(self):
+        _, lin, _, _ = generate("steel")
+        luma = lin @ LUMA
+        self.assertLess((luma < 0.85 * np.median(luma)).mean(), 0.04, "share of the tile darkened by oxide")
+
+    def test_grinding_lines_dominate(self):
+        """The lines run along U: luma changes far more across them (along V) than along them."""
+        _, lin, _, _ = generate("steel")
+        luma = lin @ LUMA
+        across, along = np.abs(np.diff(luma, axis=0)).mean(), np.abs(np.diff(luma, axis=1)).mean()
+        self.assertGreater(across / along, 2.0)
+
+
 class SheetTests(unittest.TestCase):
     """The note and the jar label: one sheet each, mapped once (the tile spans the sheet's width)."""
 
