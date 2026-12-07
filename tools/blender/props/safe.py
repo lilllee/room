@@ -15,9 +15,11 @@ What the game drives (Assets/Game/Art/README.md, props.json):
 
 Construction: an iron plinth; the body, an iron box with a front opening onto a felt floor (z 0.042, where
 RoomBuilder lays the door key and note4) and a walnut shelf on iron cleats; the door, a slab with a stepped plug
-that fits the opening (bolt heads on its lock edge, a screwed inner plate), a brass bead inset round its face, an
-iron drum housing with a bead-framed window per drum, the handle on a brass rosette, and two brass barrel hinges
-(the upper knuckle of each on the door, the lower on the body, with a strap on the door and a leaf on the side).
+that fits the opening (bolt heads on its lock edge; on its inner face, seen with the door open, the boltwork: a
+steel back plate in a brass bead, the brass lock case, the bolt bar and its link, hinge-side dogs), a brass bead
+inset round its face, an iron drum housing with a bead-framed window per drum, the handle on a brass rosette, and
+two brass barrel hinges (the upper knuckle of each on the door, the lower on the body, with a strap on the door
+and a leaf on the side).
 Bevels: 3 mm on the iron carcass and plinth, 2.5 mm on the door slab, 0.5 mm on brass and drum hardware.
 
 Colliders: the body's boxes wrap the walls, floor and plinth around the opening (door_key and note4 stay
@@ -50,6 +52,12 @@ PLUG = (0.538, 0.631, 0.044)               # w, h, depth into the opening (5 mm 
 BEAD_INSET = 0.042
 PANEL = (0.49, 0.006, 0.56)                # the door's raised (fielded) panel inside the bead: w, proud, h
 PANEL_Y = DOOR_Y[1] - PANEL[1]             # its face: the housing, rosette and handle stand on it
+INNER_PLATE = (PLUG[0] - 0.06, 0.003, PLUG[1] - 0.06)        # the steel back plate on the plug: w, thick, h
+INNER_BEAD_INSET, INNER_BEAD_R = 0.014, 0.0022
+LOCK_CASE = (0.10, 0.014, 0.12)            # w, proud, h; behind the handle
+BOLT_BAR = (0.205, 0.024, 0.008)           # x, width, thickness: the lock side's vertical bar
+BOLT_Z = (0.17, 0.36, 0.55)                # the three bolts: heads on the plug's lock edge, staples on the bar
+DOG, DOG_Z = (0.022, 0.026, 0.05), (0.17, 0.55)               # hinge-side dogs: w, proud, h; heights
 LIFT_Z, LIFT_R, LIFT_WIRE = 0.60, 0.045, 0.0055      # side lifting handles: height, bail radius, wire radius
 
 DIAL_X = (-0.165, -0.055, 0.055, 0.165)    # props.json Dial pivots
@@ -180,25 +188,76 @@ def symbol_faces(i, x):
     return faces
 
 
+def dome(name, radius, at, mat):
+    """A round-headed screw or rivet on the door's inner face, domed toward +Y (into the safe)."""
+    profile = [(radius, 0.0), (0.94 * radius, 0.22 * radius), (0.75 * radius, 0.43 * radius),
+               (0.45 * radius, 0.58 * radius), (0.0, 0.63 * radius)]
+    return kit.lathe(name, profile, at, axis="Y", segments=16, mat=mat)
+
+
+def boltwork():
+    """The door's inner face, which shows when it stands open: a machined steel back plate inside a brass bead, held
+    by domed brass screws; the brass lock case behind the handle's spindle and its steel link to the bolt bar on
+    the lock side, guided by three brass staples (the bolts' heads show on the plug's edge); and two iron dogs on
+    the hinge side, which keep the door shut if its hinges are cut. Domes, the bead and bevels catch the room's
+    light, which falls on this face only at a slant."""
+    back = DOOR_Y[0] + PLUG[2]                       # the plug's back face
+    face = back + INNER_PLATE[1]                     # the plate's face
+    pw, ph = INNER_PLATE[0], INNER_PLATE[2]
+    pieces = [kit.box("inner_plate", INNER_PLATE, (0, back + INNER_PLATE[1] / 2, CAVITY_Z), bevel=0.0008,
+                      segments=1, mat="steel")]
+    a, z0, z1 = pw / 2 - INNER_BEAD_INSET, CAVITY_Z - ph / 2 + INNER_BEAD_INSET, CAVITY_Z + ph / 2 - INNER_BEAD_INSET
+    r = INNER_BEAD_R
+    bead = [(-r, 0.0), (r, 0.0)] + [(r * math.cos(t), r * math.sin(t)) for t in
+                                     (math.radians(d) for d in (30, 60, 90, 120, 150))]
+    pieces.append(kit.moulding(bead, [(-a, face, z0), (a, face, z0), (a, face, z1), (-a, face, z1)],
+                               name="inner_bead", mat="brass", closed=True, up=(0, 1, 0)))
+    sx, sz = pw / 2 - 0.027, ph / 2 - 0.027
+    for x in (-sx, sx):
+        for z in (CAVITY_Z - sz, CAVITY_Z + sz):
+            pieces.append(dome("plate_screw", 0.0055, (x, face, z), "brass"))
+
+    cw, cd, ch = LOCK_CASE
+    case_z = HANDLE_C.z + 0.01
+    pieces.append(kit.box("lock_case", LOCK_CASE, (0, face + cd / 2, case_z), bevel=0.0015, segments=2, mat="brass"))
+    for x in (-cw / 2 + 0.011, cw / 2 - 0.011):
+        for z in (case_z - ch / 2 + 0.011, case_z + ch / 2 - 0.011):
+            pieces.append(dome("case_screw", 0.0035, (x, face + cd, z), "steel"))
+    pieces.append(kit.box("spindle_boss", (0.02, 0.005, 0.02), (HANDLE_C.x, face + cd + 0.0025, HANDLE_C.z),
+                          bevel=0.001, segments=1, mat="steel"))
+
+    bar_x, bar_w, bar_t = BOLT_BAR
+    pieces.append(kit.box("bolt_bar", (bar_w, bar_t, 0.50), (bar_x, face + bar_t / 2, CAVITY_Z), bevel=0.0012,
+                          segments=2, mat="steel"))
+    for z in BOLT_Z:
+        pieces.append(kit.box("bolt_staple", (bar_w + 0.016, 0.004, 0.014), (bar_x, face + bar_t + 0.002, z),
+                              bevel=0.0012, segments=2, mat="brass"))
+    link_x0, link_x1, link_z = cw / 2 - 0.004, bar_x - bar_w / 2 + 0.004, case_z + ch / 2 - 0.03
+    pieces.append(kit.box("bolt_link", (link_x1 - link_x0, 0.004, 0.016), ((link_x0 + link_x1) / 2, face + cd + 0.002,
+                                                                           link_z), bevel=0.001, segments=2, mat="steel"))
+    for x in (link_x0 + 0.006, link_x1 - 0.006):
+        pieces.append(dome("link_pin", 0.0045, (x, face + cd + 0.004, link_z), "brass"))
+
+    for z in DOG_Z:
+        pieces.append(kit.box("hinge_dog", DOG, (-PLUG[0] / 2 + 0.006 + DOG[0] / 2, back + DOG[1] / 2, z), bevel=0.0015,
+                              segments=2, mat="iron"))
+    return pieces
+
+
 def door():
-    """Slab, plug, bolt heads and inner plate screws, the face bead, rosette, hinge straps and knuckles."""
+    """Slab, plug, bolt heads, the boltwork on its inner face, the face bead, rosette, hinge straps and
+    knuckles."""
     yb, yf = DOOR_Y
     zc = (DOOR_Z[0] + DOOR_Z[1]) / 2
     pieces = [kit.box("door_slab", (2 * HALF_W, yb - yf, DOOR_Z[1] - DOOR_Z[0]), (0, (yb + yf) / 2, zc),
                       bevel=0.0025, mat="iron"),
               kit.box("door_plug", (PLUG[0], PLUG[2], PLUG[1]), (0, yb + PLUG[2] / 2, CAVITY_Z), bevel=0.0025,
                       mat="iron")]
-    plug_back, plug_x = yb + PLUG[2], PLUG[0] / 2
-    for z in (0.17, 0.36, 0.55):
+    plug_x = PLUG[0] / 2
+    for z in BOLT_Z:
         pieces.append(kit.cyl("bolt_head", 0.009, 0.004, (plug_x + 0.0005, yb + PLUG[2] / 2, z), axis="X",
                               segments=20, bevel=0.0005, mat="brass"))
-    pieces.append(kit.box("inner_plate", (PLUG[0] - 0.06, 0.003, PLUG[1] - 0.06), (0, plug_back + 0.0015, CAVITY_Z),
-                          bevel=0.0008, segments=1, mat="iron"))
-    for sx in (-1, 1):
-        for sz in (-1, 1):
-            pieces.append(kit.cyl("plate_screw", 0.005, 0.002, (sx * (plug_x - 0.05), plug_back + 0.004,
-                                                                  CAVITY_Z + sz * (PLUG[1] / 2 - 0.05)),
-                                  axis="Y", segments=12, bevel=0.0004, mat="brass"))
+    pieces += boltwork()
     a, z0, z1 = HALF_W - BEAD_INSET, DOOR_Z[0] + BEAD_INSET, DOOR_Z[1] - BEAD_INSET
     bead = [(-0.0016, 0.0), (0.0016, 0.0), (0.0016, 0.0008), (0.0008, 0.0015), (-0.0008, 0.0015), (-0.0016, 0.0008)]
     pieces.append(kit.moulding(bead, [(-a, yf, z0), (a, yf, z0), (a, yf, z1), (-a, yf, z1)], name="door_bead",

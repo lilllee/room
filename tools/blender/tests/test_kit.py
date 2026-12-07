@@ -222,6 +222,62 @@ class CheckTests(unittest.TestCase):
         self.assertTrue(mentions(kit.check("t_nothing", spec=SPEC), "t_nothing"))
 
 
+LAMP = {
+    # A 0.2 m lamp housing on the floor against the wall, its light at the centre (Blender (0, -0.1, 0.1)).
+    "t_lamp": {"size": [0.2, 0.2, 0.2], "center": [0, 0.1, -0.1], "small": False, "parts": {}, "anchors": {},
+               "lights": [[0, 0.1, -0.1]]},
+}
+WALL_T = 0.012
+
+
+def build_housing(faces=("bottom", "top", "back", "front", "left", "right"), mat="iron", joined=True):
+    """The lamp's housing: 12 mm plates, one per named face of the 0.2 m cube round the light, joined into one mesh
+    (overlapping at the edges, as kit props are) or left as separate objects. All six shut the light in; leaving
+    the front out makes an open shade."""
+    kit.reset("t_lamp")
+    kit.root("t_lamp")
+    c, h, t = Vector((0, -0.1, 0.1)), 0.1, WALL_T
+    plates = {"bottom": ((0.2, 0.2, t), (0, 0, -h + t / 2)), "top": ((0.2, 0.2, t), (0, 0, h - t / 2)),
+              "back": ((0.2, t, 0.2), (0, h - t / 2, 0)), "front": ((0.2, t, 0.2), (0, -h + t / 2, 0)),
+              "left": ((t, 0.2, 0.2), (-h + t / 2, 0, 0)), "right": ((t, 0.2, 0.2), (h - t / 2, 0, 0))}
+    boxes = [kit.box(f"housing_{f}", plates[f][0], c + Vector(plates[f][1]), bevel=0, mat=mat) for f in faces]
+    if joined:
+        kit.join("housing", boxes)
+    kit.col("housing", (0.2, 0.2, 0.2), c)
+
+
+class LightEnclosureTests(unittest.TestCase):
+    """check's guard for spec Review Focus #3: a lamp's light (props.json `lights`) must not be shut in by the
+    prop's own shadow-casting meshes, or in Unity its shadows swallow the light."""
+
+    def test_light_inside_a_solid_cube_is_reported(self):
+        kit.reset("t_lamp")
+        kit.root("t_lamp")
+        kit.box("housing", (0.2, 0.2, 0.2), (0, -0.1, 0.1), bevel=0, mat="iron")
+        kit.col("housing", (0.2, 0.2, 0.2), (0, -0.1, 0.1))
+        problems = kit.check("t_lamp", spec=LAMP)
+        self.assertTrue(mentions(problems, "light 0", "shut in", "housing"), problems)
+
+    def test_light_inside_a_closed_hollow_housing_is_reported(self):
+        build_housing()
+        problems = kit.check("t_lamp", spec=LAMP)
+        self.assertTrue(mentions(problems, "light 0", "shut in", "housing"), problems)
+
+    def test_light_shut_in_by_separate_plates_is_reported(self):
+        build_housing(joined=False)
+        problems = kit.check("t_lamp", spec=LAMP)
+        self.assertTrue(mentions(problems, "light 0", "shut in", "housing_top", "housing_front"), problems)
+
+    def test_light_inside_an_open_shade_passes(self):
+        build_housing(faces=("bottom", "top", "back", "left", "right"))     # open toward the room
+        self.assertEqual(kit.check("t_lamp", spec=LAMP), [])
+
+    def test_light_inside_glass_that_casts_no_shadow_passes(self):
+        self.assertFalse(kit.table()["lantern_glass"]["shadows"])
+        build_housing(mat="lantern_glass")
+        self.assertEqual(kit.check("t_lamp", spec=LAMP), [])
+
+
 class NoteTests(unittest.TestCase):
     def test_the_four_notes_share_one_spec(self):
         spec = kit.props()
@@ -340,17 +396,75 @@ class TableTests(unittest.TestCase):
             if e["transparent"]:
                 self.assertTrue(0 < e.get("alpha", 0) <= 1, e["name"])
 
-    def test_clear_glass_is_clear(self):
-        """No white fill: the diffuse light the glass adds (alpha x (1 - metallic) x colour) stays under 4 % (the milky
-        glass added 17 %), a faint glaze that keeps the jar's outline; the room
-        has no reflection probe, so the lights' highlights show the glass, and the metallic share strengthens them
-        (F0 = lerp(0.04, colour, metallic) at least 0.1)."""
+    def test_clear_glass_is_physical(self):
+        """Glass as glass is: not metallic (F0 0.04; the metallic share stood in for the reflections the room lacked,
+        tinting and strengthening every light's highlight), near-neutral, very smooth, and clear: a faint glaze (alpha
+        about 0.1). The room's reflection probe (RoomBuilder) shows the glass through its reflections and Fresnel rim."""
         g = kit.table()["clear_glass"]
-        self.assertLessEqual(g["alpha"], 0.2)
-        self.assertLess(g["alpha"] * (1 - g["metallic"]) * max(g["color"]), 0.04)
-        f0 = 0.04 * (1 - g["metallic"]) + g["metallic"] * min(g["color"])
-        self.assertGreaterEqual(f0, 0.1)
-        self.assertGreaterEqual(g["smoothness"], 0.85)
+        self.assertEqual(g["metallic"], 0)
+        self.assertGreaterEqual(g["smoothness"], 0.93)
+        self.assertLessEqual(g["alpha"], 0.12)
+        self.assertLess(max(g["color"]) - min(g["color"]), 0.06, "near-neutral")
+        self.assertLess(g["alpha"] * max(g["color"]), 0.06, "no white fill (the milky glass added 0.17)")
+
+    def test_old_glass_is_dusty(self):
+        """The boarded window's old panes: dusted over. Rougher than clear glass, so the sconce (an unseen point light
+        3 m off) leaves a soft sheen on the window, not a blown-out glint (URP's highlight peak grows as
+        1 / (1 - smoothness)^4: at 0.95 it bloomed into a warm orb). Still glass: not metallic, transparent,
+        near-neutral. (The gear jar's old glass is sooty_glass, below: an even haze left it a lid over a streak of
+        light.)"""
+        g = kit.table()["dusty_glass"]
+        self.assertEqual(g["metallic"], 0)
+        self.assertTrue(g["transparent"] and not g["shadows"] and not g.get("decal"))
+        self.assertLessEqual(g["smoothness"], 0.75)
+        self.assertLessEqual(g["alpha"], 0.25)
+        self.assertLess(max(g["color"]) - min(g["color"]), 0.06, "near-neutral")
+
+    def test_jar_glass_is_old_glass_under_a_film(self):
+        """The gear jar's old glass (sooty_glass) lies under a film of soot and dust ("dust_film"). The film thickens
+        toward the jar's edges, where it is seen edge-on (Workshop/DustyGlass in Unity), so the jar shows its walls and
+        outline at zoom_shelf. The film is darkish, so over the dark shelf the body stays glass, not a milky solid (a
+        light film at the same strength read as one). Slightly green, as old glass is. Still glass: not metallic,
+        transparent, casting no shadow."""
+        g = kit.table()["sooty_glass"]
+        self.assertIs(g.get("dust_film"), True)
+        self.assertEqual(g["metallic"], 0)
+        self.assertTrue(g["transparent"] and not g["shadows"] and not g.get("decal"))
+        self.assertTrue(0.15 <= g["alpha"] <= 0.3, g["alpha"])
+        self.assertLessEqual(max(g["color"]), 0.3, "a dark film")
+        self.assertLess(max(g["color"]) - min(g["color"]), 0.06, "near-neutral")
+
+    def test_a_dust_film_lies_on_glass(self):
+        for e in kit.table().values():
+            if e.get("dust_film"):
+                self.assertTrue(e["transparent"] and not kit.is_decal(e), e["name"])
+
+    def test_dust_film_preview_thickens_toward_grazing(self):
+        """The preview of a dust_film entry follows Workshop/DustyGlass. The film's share is not the table's alpha but
+        1 - (1 - alpha)^(1 / cos theta): the Mix over the diffuse film is driven by a POWER of (1 - alpha). A Fresnel
+        node (glass, IOR 1.5) dims what lies behind."""
+        kit.reset("t_mat")
+        g = kit.table()["sooty_glass"]
+        nt = kit.mat("sooty_glass").node_tree
+        out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+        self.assertEqual(out.inputs["Surface"].links[0].from_node.type, "ADD_SHADER")
+        film = next(n for n in nt.nodes if n.type == "MIX_SHADER" and n.inputs[2].is_linked
+                    and n.inputs[2].links[0].from_node.type == "BSDF_DIFFUSE")
+        self.assertTrue(film.inputs["Fac"].is_linked, "the film's share depends on the angle")
+        power = [n for n in nt.nodes if n.type == "MATH" and n.operation == "POWER"]
+        self.assertEqual(len(power), 1)
+        self.assertAlmostEqual(power[0].inputs[0].default_value, 1 - g["alpha"], places=5)
+        fresnel = next(n for n in nt.nodes if n.type == "FRESNEL")
+        self.assertAlmostEqual(fresnel.inputs["IOR"].default_value, 1.5, places=3)
+
+    def test_a_decal_is_declared(self):
+        """Only an entry marked "decal" is laid over a surface; a transparent textured entry without the mark (a future
+        frosted or painted glass) stays glass. A decal is transparent and baked."""
+        self.assertTrue(kit.is_decal(kit.table()["aging"]))
+        self.assertFalse(kit.is_decal({"name": "frosted", "transparent": True, "maps": True}))
+        for e in kit.table().values():
+            if e.get("decal"):
+                self.assertTrue(e["transparent"] and e["maps"], e["name"])
 
     def test_decals_cast_no_shadow(self):
         for e in kit.table().values():

@@ -92,9 +92,9 @@ namespace Workshop.EditorTools
             var direction = new Vector3(0.25f, 0.85f, -0.6f).normalized;
             cam.transform.position = center + direction * 2f;
             cam.transform.LookAt(center);
-            cam.orthographicSize = bounds.extents.magnitude * 0.92f;
             cam.nearClipPlane = 0.01f;
             cam.farClipPlane = 5f;
+            FitToSilhouette(cam, bounds.extents.magnitude * 1.4f);
 
             var overBlack = Shoot(cam, Color.black);
             var overWhite = Shoot(cam, Color.white);
@@ -114,6 +114,41 @@ namespace Workshop.EditorTools
             Object.DestroyImmediate(overBlack);
             Object.DestroyImmediate(overWhite);
             return result;
+        }
+
+        const float Padding = 0.08f;
+
+        /// <summary>
+        /// Measures the subject's real silhouette with a roomy first shot, then recentres the camera on it
+        /// and sizes the view so the silhouette fills the canvas minus Padding on every side.
+        /// </summary>
+        static void FitToSilhouette(Camera cam, float probeSize)
+        {
+            cam.orthographicSize = probeSize;
+            var shot = Shoot(cam, Color.black);
+            var shotWhite = Shoot(cam, Color.white);
+            var black = shot.GetPixels();
+            var white = shotWhite.GetPixels();
+            Object.DestroyImmediate(shot);
+            Object.DestroyImmediate(shotWhite);
+            int x0 = Size, y0 = Size, x1 = -1, y1 = -1;
+            for (int i = 0; i < black.Length; i++)
+            {
+                float alpha = 1f - ((white[i].r - black[i].r) + (white[i].g - black[i].g) + (white[i].b - black[i].b)) / 3f;
+                if (alpha <= 0.03f) continue;
+                int x = i % Size, y = i / Size;
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+            }
+            if (x1 < 0) return;
+            float worldPerPixel = 2f * probeSize / Size;
+            float dx = ((x0 + x1 + 1) / 2f - Size / 2f) * worldPerPixel;
+            float dy = ((y0 + y1 + 1) / 2f - Size / 2f) * worldPerPixel;
+            cam.transform.position += cam.transform.right * dx + cam.transform.up * dy;
+            float span = Mathf.Max(x1 - x0 + 1, y1 - y0 + 1) * worldPerPixel;
+            cam.orthographicSize = span / 2f / (1f - 2f * Padding);
         }
 
         static Texture2D Shoot(Camera cam, Color background)

@@ -17,6 +17,10 @@ namespace Workshop.EditorTools
         public const string DefaultKitDir = "Assets/Game/Art/Textures/kit";
         public const string DefaultMaterialsDir = "Assets/Game/Art/Materials";
         const string ClueTextureDir = "Assets/Game/Art/Textures";
+        const string LitShader = "Universal Render Pipeline/Lit";
+        /// <summary>URP Lit's forward pass under a dust film (Assets/Game/Art/Shaders/DustyGlass.shader), for an entry
+        /// marked <see cref="Entry.dust_film"/>.</summary>
+        public const string DustyGlassShader = "Workshop/DustyGlass";
 
         [Serializable]
         public class Entry
@@ -32,23 +36,30 @@ namespace Workshop.EditorTools
             public bool shadows;
             public bool transparent;
             /// <summary>A transparent entry's coverage (0..1], required there. Glass: the share of its diffuse light (the
-            /// highlight keeps full strength). Decal (transparent with maps): a factor on the baked albedo's alpha.</summary>
+            /// highlight keeps full strength). Decal: a factor on the baked albedo's alpha.</summary>
             public float alpha;
-            /// <summary>Clue texture in Art/Textures (without .png), or empty.</summary>
+            /// <summary>True: laid over another surface (grime, wear, stains), its baked albedo's alpha is coverage. Must
+            /// be transparent with maps; a transparent entry without it is glass. Absent means false.</summary>
+            public bool decal;
+            /// <summary>A texture in Art/Textures (without .png): a clue texture, or kit/&lt;name&gt; for an emission map
+            /// tools/blender/kit/bake.py writes; or empty.</summary>
             public string texture;
             public bool cutout;
-            /// <summary>True: the clue texture is also the emission map, so a lit symbol glows in its own outline.</summary>
+            /// <summary>True: the texture is also the emission map, so a lit symbol glows in its own outline and the
+            /// doorway's daylight (dawn_doorway, on a black base) fades up from its threshold.</summary>
             public bool emission_map;
             /// <summary>Kit normal map shared by an entry without maps (kit/&lt;normal&gt;_normal.png), or empty.</summary>
             public string normal;
             /// <summary>True: surfaces in this material take no shadows (URP Lit's _RECEIVE_SHADOWS_OFF). For the clock
             /// faces, which room lights graze, so a shadow-map texel smears across the clue. Absent means false.</summary>
             public bool receive_shadows_off;
+            /// <summary>True (glass only): its alpha is a film of soot and dust seen face-on. Seen at an angle theta the
+            /// film stops 1 - (1 - alpha)^(1/cos theta) of the light, and the glass passes less by Fresnel, so a round jar's
+            /// walls thicken toward its outline, where they are seen edge-on (shader <see cref="DustyGlassShader"/>).
+            /// Absent means false.</summary>
+            public bool dust_film;
 
             public bool Emissive => emission != null && emission.Any(c => c > 0f);
-
-            /// <summary>Transparent with baked maps: laid over another surface, its albedo alpha is coverage.</summary>
-            public bool Decal => transparent && maps;
         }
 
         [Serializable]
@@ -72,22 +83,47 @@ namespace Workshop.EditorTools
 
         public static void Apply(string tablePath, string kitDir, string materialsDir)
         {
+            var entries = Load(tablePath).Values.ToArray();
+            // The whole table first: a bad entry must not leave the kit half rewritten.
+            var problems = entries.SelectMany(Problems).ToArray();
+            if (problems.Length > 0)
+                throw new InvalidOperationException($"{tablePath}: {string.Join("; ", problems)}");
             Directory.CreateDirectory(materialsDir);
-            foreach (var entry in Load(tablePath).Values)
+            foreach (var entry in entries)
                 Write(entry, kitDir, materialsDir);
             AssetDatabase.SaveAssets();
         }
+
+        static IEnumerable<string> Problems(Entry e)
+        {
+            // Write reads three channels of each.
+            if (e.color == null || e.color.Length != 3)
+                yield return $"'{e.name}': a colour of three channels, got {Channels(e.color)}";
+            if (e.emission == null || e.emission.Length != 3)
+                yield return $"'{e.name}': an emission of three channels (all zero for none), got {Channels(e.emission)}";
+            if (e.transparent && !(e.alpha > 0f && e.alpha <= 1f))
+                yield return $"'{e.name}': a transparent entry needs an alpha in (0, 1], got {e.alpha}";
+            if (e.decal && !(e.transparent && e.maps))
+                yield return $"'{e.name}': a decal is transparent with maps";
+            if (e.dust_film && !(e.transparent && !e.decal))
+                yield return $"'{e.name}': a dust film lies on glass (transparent, not a decal)";
+            if (e.dust_film && Shader.Find(DustyGlassShader) == null)
+                yield return $"'{e.name}': its shader {DustyGlassShader} was not found";
+        }
+
+        static string Channels(float[] values) => values == null ? "none" : $"[{string.Join(", ", values)}]";
 
         static void Write(Entry e, string kitDir, string materialsDir)
         {
             string path = $"{materialsDir}/{e.name}.mat";
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             bool isNew = mat == null;
+            var shader = Shader.Find(e.dust_film ? DustyGlassShader : LitShader);
             if (isNew)
-                mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                mat = new Material(shader);
+            else if (mat.shader != shader)
+                mat.shader = shader;     // same properties: everything below rewrites them
 
-            if (e.transparent && !(e.alpha > 0f && e.alpha <= 1f))
-                throw new InvalidOperationException($"materials.json '{e.name}': a transparent entry needs an alpha in (0, 1], got {e.alpha}");
             var rgb = e.color;
             float alpha = e.transparent ? e.alpha : 1f;
             mat.SetColor("_BaseColor", new Color(rgb[0], rgb[1], rgb[2], alpha));
@@ -104,7 +140,8 @@ namespace Workshop.EditorTools
             {
                 mat.SetTexture("_BaseMap", albedo);
                 mat.SetColor("_BaseColor", new Color(1f, 1f, 1f, alpha)); // the baked albedo already carries the colour
-                if (!e.Decal)
+                // A transparent surface's albedo alpha is its coverage, so its smoothness stays the table's.
+                if (!e.transparent)
                 {
                     mat.SetFloat("_SmoothnessTextureChannel", 1f);
                     mat.SetFloat("_Smoothness", 1f); // URP multiplies albedo alpha by this; the bake carries the table value.
@@ -127,7 +164,7 @@ namespace Workshop.EditorTools
             if (normal != null) mat.EnableKeyword("_NORMALMAP"); else mat.DisableKeyword("_NORMALMAP");
 
             SetCutout(mat, e.cutout);
-            SetTransparent(mat, e.transparent, e.Decal);
+            SetTransparent(mat, e.transparent, e.decal);
             // A light-giving surface takes no shadow: its light sits in or behind it.
             bool receivesNone = e.receive_shadows_off || e.Emissive;
             mat.SetFloat("_ReceiveShadows", receivesNone ? 0f : 1f);
@@ -175,7 +212,9 @@ namespace Workshop.EditorTools
         }
 
         /// <summary>Alpha blending. Glass keeps URP's "preserve specular" (its highlight is not scaled by alpha); a decal
-        /// does not, so its highlight fades with its coverage and its transparent margin changes nothing.</summary>
+        /// does not, so its highlight fades with its coverage and its transparent margin changes nothing. A decal draws
+        /// one queue step before other transparents: sorted by distance, a wall-sized decal could come after the glass in
+        /// front of it (which writes no depth) and paint over it.</summary>
         static void SetTransparent(Material mat, bool transparent, bool decal)
         {
             mat.SetFloat("_Surface", transparent ? 1f : 0f);
@@ -186,7 +225,10 @@ namespace Workshop.EditorTools
             mat.SetFloat("_ZWrite", transparent ? 0f : 1f);
             mat.SetOverrideTag("RenderType", transparent ? "Transparent" : "Opaque");
             if (transparent) mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); else mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.renderQueue = transparent ? (int)UnityEngine.Rendering.RenderQueue.Transparent
+            // URP's validation sets the queue from the surface type plus _QueueOffset, so the offset is what keeps.
+            int offset = transparent && decal ? -1 : 0;
+            mat.SetFloat("_QueueOffset", offset);
+            mat.renderQueue = transparent ? (int)UnityEngine.Rendering.RenderQueue.Transparent + offset
                 : mat.GetFloat("_AlphaClip") > 0f ? (int)UnityEngine.Rendering.RenderQueue.AlphaTest : -1;
         }
 

@@ -19,6 +19,12 @@ namespace Workshop.EditorTools
         public const string ScenePath = "Assets/Game/Scenes/Title.unity";
         const string BackgroundPath = "Assets/Game/Art/Title/title_bg.png";
 
+        /// <summary>The most a channel (0..255) of a new backdrop may differ from the one on disk for it to count as the
+        /// same picture. Two renders of the same room can differ by a level on a few pixels (measured: 1 level on 2 of
+        /// 129,600 pixels against the committed file); within this the committed PNG is kept, so BuildAll leaves no
+        /// binary churn. A real change to the room moves its pixels much further.</summary>
+        public const int SameWithin = 3;
+
         public static void Build()
         {
             RenderBackground();
@@ -83,14 +89,49 @@ namespace Workshop.EditorTools
             image.SetPixels(pixels);
 
             Directory.CreateDirectory(Path.GetDirectoryName(BackgroundPath));
-            File.WriteAllBytes(BackgroundPath, image.EncodeToPNG());
+            bool wrote = WriteUnlessSame(BackgroundPath, image);
             Object.DestroyImmediate(image);
+            Debug.Log(wrote ? $"[Title] {BackgroundPath} rewritten." : $"[Title] {BackgroundPath} kept: the same picture within {SameWithin} levels.");
             AssetDatabase.ImportAsset(BackgroundPath);
             var importer = (TextureImporter)AssetImporter.GetAtPath(BackgroundPath);
             importer.mipmapEnabled = false;
             importer.wrapMode = TextureWrapMode.Clamp;
             importer.npotScale = TextureImporterNPOTScale.None;
             importer.SaveAndReimport();
+        }
+
+        /// <summary>Writes <paramref name="image"/> as a PNG at <paramref name="path"/> unless the file there already shows
+        /// the same picture: the same size and every channel within <see cref="SameWithin"/> levels. True when it wrote.</summary>
+        public static bool WriteUnlessSame(string path, Texture2D image)
+        {
+            if (File.Exists(path))
+            {
+                var old = new Texture2D(2, 2);
+                try
+                {
+                    if (old.LoadImage(File.ReadAllBytes(path)) && Same(old, image))
+                        return false;
+                }
+                finally
+                {
+                    Object.DestroyImmediate(old);
+                }
+            }
+            File.WriteAllBytes(path, image.EncodeToPNG());
+            return true;
+        }
+
+        static bool Same(Texture2D a, Texture2D b)
+        {
+            if (a.width != b.width || a.height != b.height)
+                return false;
+            var pa = a.GetPixels32();
+            var pb = b.GetPixels32();
+            for (int i = 0; i < pa.Length; i++)
+                if (Mathf.Abs(pa[i].r - pb[i].r) > SameWithin || Mathf.Abs(pa[i].g - pb[i].g) > SameWithin ||
+                    Mathf.Abs(pa[i].b - pb[i].b) > SameWithin)
+                    return false;
+            return true;
         }
 
         static Color[] BoxBlur(Color[] src, int w, int h, int radius)

@@ -56,6 +56,11 @@ namespace Workshop.EditorTools
             Set(so, "m_MainLightShadowsSupported", true);
             Set(so, "m_SoftShadowsSupported", true);
             Set(so, "m_SoftShadowQuality", (int)SoftShadowQuality.High);
+            // The room's reflection probe (RoomBuilder) spans the interior: box projection puts each reflection on the
+            // wall it comes from instead of at infinity. A player build re-derives the variant filter from this setting;
+            // clearing the filter a build saved while it was off keeps the editor's captures from stripping the variant.
+            Set(so, "m_ReflectionProbeBoxProjection", true);
+            Set(so, "m_PrefilterReflectionProbeBoxProjection", false);
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(pipeline);
             return pipeline;

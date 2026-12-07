@@ -79,6 +79,16 @@ namespace Workshop.EditorTools
                 importer.wrapMode = TextureWrapMode.Clamp;
                 importer.SaveAndReimport();
             }
+            // A kit emission map (kit/<name>, tools/blender/kit/bake.py ONCE) spans its quad once: clamped, so its top and
+            // bottom rows do not bleed into each other, and uncompressed, so its smooth ramp does not band.
+            bool once = name.StartsWith("kit/");
+            if (once && (importer.wrapMode != TextureWrapMode.Clamp ||
+                         importer.textureCompression != TextureImporterCompression.Uncompressed))
+            {
+                importer.wrapMode = TextureWrapMode.Clamp;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+                importer.SaveAndReimport();
+            }
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 

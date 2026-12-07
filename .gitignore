@@ -31,3 +31,7 @@ tools/.venv/
 tools/sfx/out/
 __pycache__/
 tools/blender/out/
+
+# Addressables regenerates this on every player build
+/Assets/AddressableAssetsData/link.xml
+/Assets/AddressableAssetsData/link.xml.meta

@@ -13,12 +13,13 @@ What the game drives (Assets/Game/Art/README.md, props.json):
 
 Construction: plinth blocks (72 mm, thicker than the 70 mm architrave) carry the moulded architrave (the skirting
 dies into them); jamb linings line the wall opening, with stop beads behind the leaf and an oak-style threshold; a
-dawn_glow plane fills the opening behind the leaf (its own object: emissive and shadowless), so the open door shows
-daylight. The leaf is frame and panel: stiles, muntin, three rails, four fielded panels (their own object, shaded at
-5 degrees so the fielding reads) with planted ovolo mouldings on both faces, three brass butt-hinge barrels, the
-japanned rim lock with its brass knob and keyhole cover. The lock's keep (striking box) is let into the latch-side
-architrave's staff bead, flush with the lock box's face, its bolt mouth facing the lock; the leaf's latch edge and
-the lock box swing clear of it. Bevels: 1.5 mm on boards, 2.5 mm on plinths, 0.3-0.5 mm on hardware.
+dawn_doorway plane fills the opening behind the leaf (its own object: emissive and shadowless), so the open door
+shows daylight, brightest at the threshold. The leaf is frame and panel: stiles, muntin, three rails, four fielded
+panels (their own object, shaded at 5 degrees so the fielding reads) with planted ovolo mouldings on both faces,
+three brass butt-hinge barrels, the japanned rim lock with its brass knob and keyhole cover. The lock's keep
+(striking box) is let into the latch-side architrave's staff bead, flush with the lock box's face, its bolt mouth
+facing the lock; the leaf's latch edge and the lock box swing clear of it. Bevels: 1.5 mm on boards, 2.5 mm on
+plinths, 0.3-0.5 mm on hardware.
 """
 import math
 
@@ -224,9 +225,10 @@ def keep():
 def build():
     kit.root(ID)
     kit.join("case", case())
-    # Daylight behind the leaf: emissive, so its own object (and shadowless in Unity).
+    # Daylight behind the leaf: emissive, so its own object (and shadowless in Unity). Its emission map
+    # (dawn_doorway, bake.py) is brightest at the threshold and fades upward, so it reads as light, not a card.
     kit.decal("doorway_glow", (2 * (JAMB_IN - STOP_W), HEAD_IN - STOP_W - THRESHOLD_H),
-              (0.0, GLOW_Y, (HEAD_IN - STOP_W + THRESHOLD_H) / 2), (0, -1, 0), "dawn_glow")
+              (0.0, GLOW_Y, (HEAD_IN - STOP_W + THRESHOLD_H) / 2), (0, -1, 0), "dawn_doorway")
     pieces, panels = leaf()
     leaf_panels = kit.join("leaf_panels", panels)
     kit.shade(leaf_panels, PANEL_SMOOTH)                # join reshades at the kit's 35 degrees

@@ -67,6 +67,7 @@ THIN_OVER = 0.002           # ... and at most max(10 %, 2 mm) thicker
 PIVOT_TOLERANCE = 0.005
 BOTTOM_TOLERANCE = 0.005
 COVER_MARGIN = 0.001     # a point closer than this to a box face does not count as covered
+ESCAPE_RAYS = 128        # directions tried from a lamp's light position: shut in when none gets out
 BUDGET_SMALL, BUDGET_LARGE, BUDGET_ROOM = 5000, 20000, 250000
 
 # The aging decal atlas (materials.json `aging`, baked by bake.py): AGING_SIZE px square; each region is
@@ -270,7 +271,7 @@ def mat(name):
     bsdf.inputs["Roughness"].default_value = 1 - entry["smoothness"]
 
     albedo = os.path.join(KIT_TEXTURES_DIR, name + "_albedo.png")
-    coverage = None
+    coverage = clue = None
     if entry["maps"] and os.path.exists(albedo):
         tex = N("ShaderNodeTexImage")
         tex.image = _image(albedo, non_color=False)
@@ -284,7 +285,7 @@ def mat(name):
             L(tex.outputs["Alpha"], rough.inputs[1])
             L(rough.outputs[0], bsdf.inputs["Roughness"])
     elif not entry["maps"] and entry.get("texture"):
-        tex = N("ShaderNodeTexImage")
+        tex = clue = N("ShaderNodeTexImage")
         tex.image = _image(os.path.join(TEXTURES_DIR, entry["texture"] + ".png"), non_color=False)
         tint = N("ShaderNodeMix")
         tint.data_type = "RGBA"
@@ -331,7 +332,10 @@ def mat(name):
             diffuse.inputs["Color"].default_value = (*color, 1)
             glass = N("ShaderNodeMixShader")
             glass.inputs["Fac"].default_value = entry["alpha"]
-            L(N("ShaderNodeBsdfTransparent").outputs["BSDF"], glass.inputs[1])
+            behind = N("ShaderNodeBsdfTransparent").outputs["BSDF"]
+            if entry.get("dust_film"):
+                behind = _dust_film(N, L, entry["alpha"], glass.inputs["Fac"], behind)
+            L(behind, glass.inputs[1])
             L(diffuse.outputs["BSDF"], glass.inputs[2])
             bsdf.inputs["Base Color"].default_value = (0, 0, 0, 1)    # the Principled carries the highlight only
             add = N("ShaderNodeAddShader")
@@ -342,12 +346,58 @@ def mat(name):
         glow = [c ** 2.2 for c in entry["emission"]]
         bsdf.inputs["Emission Color"].default_value = (*glow, 1)
         bsdf.inputs["Emission Strength"].default_value = 1.0
+        if entry.get("emission_map") and clue is not None:      # as Unity: _EmissionMap times _EmissionColor
+            lit = N("ShaderNodeMix")
+            lit.data_type = "RGBA"
+            lit.blend_type = "MULTIPLY"
+            lit.inputs["Factor"].default_value = 1.0
+            L(clue.outputs["Color"], lit.inputs["A"])
+            lit.inputs["B"].default_value = (*glow, 1)
+            L(lit.outputs["Result"], bsdf.inputs["Emission Color"])
     return m
 
 
+def _dust_film(N, L, alpha, share, behind):
+    """Workshop/DustyGlass's two terms in a preview (materials.json "dust_film"): seen at an angle theta the film's
+    share is 1 - (1 - alpha)^(1 / cos theta), fed to `share`; and the glass passes only what it does not reflect
+    (Fresnel, IOR 1.5; the reflection itself is the Principled's). Returns `behind` dimmed by that."""
+    geo = N("ShaderNodeNewGeometry")
+    cos = N("ShaderNodeVectorMath")
+    cos.operation = "DOT_PRODUCT"
+    L(geo.outputs["Normal"], cos.inputs[0])
+    L(geo.outputs["Incoming"], cos.inputs[1])
+    nv = N("ShaderNodeMath")
+    nv.operation = "MAXIMUM"           # never quite edge-on, as in the shader
+    nv.inputs[1].default_value = 0.05
+    L(cos.outputs["Value"], nv.inputs[0])
+    crossings = N("ShaderNodeMath")
+    crossings.operation = "DIVIDE"
+    crossings.inputs[0].default_value = 1.0
+    L(nv.outputs[0], crossings.inputs[1])
+    kept = N("ShaderNodeMath")
+    kept.operation = "POWER"
+    kept.inputs[0].default_value = 1 - alpha
+    L(crossings.outputs[0], kept.inputs[1])
+    film = N("ShaderNodeMath")
+    film.operation = "SUBTRACT"
+    film.inputs[0].default_value = 1.0
+    L(kept.outputs[0], film.inputs[1])
+    L(film.outputs[0], share)
+    fresnel = N("ShaderNodeFresnel")
+    fresnel.inputs["IOR"].default_value = 1.5
+    black = N("ShaderNodeEmission")
+    black.inputs["Strength"].default_value = 0.0
+    dim = N("ShaderNodeMixShader")
+    L(fresnel.outputs["Fac"], dim.inputs["Fac"])
+    L(behind, dim.inputs[1])
+    L(black.outputs["Emission"], dim.inputs[2])
+    return dim.outputs["Shader"]
+
+
 def is_decal(entry):
-    """A transparent entry with baked maps: laid over another surface; its albedo's alpha is coverage."""
-    return bool(entry.get("transparent") and entry["maps"])
+    """An entry marked "decal" (transparent, with baked maps): laid over another surface; its albedo's alpha is
+    coverage. A transparent textured entry without the mark is glass."""
+    return bool(entry.get("decal"))
 
 
 def _as_mat(m):
@@ -756,23 +806,28 @@ def _inside(point, lo, hi, margin=COVER_MARGIN):
     return all(lo[i] + margin < point[i] < hi[i] - margin for i in range(3))
 
 
-def _enclosed(point, verts, polys):
-    """True when `point` is inside the closed mesh (odd ray-crossing count along most of three directions)."""
-    if not polys:
-        return False
-    tree = BVHTree.FromPolygons([Vector(v) for v in verts], polys)
-    votes = 0
-    for d in (Vector((0.0, 0.0, 1.0)), Vector((0.57, -0.58, 0.58)), Vector((-0.6, 0.53, -0.6))):
-        d.normalize()
-        origin, hits = Vector(point), 0
-        for _ in range(64):
-            loc, _n, _i, _dist = tree.ray_cast(origin, d)
-            if loc is None:
-                break
-            hits += 1
-            origin = loc + d * 1e-5
-        votes += hits % 2
-    return votes >= 2
+def _sphere(n):
+    """`n` unit vectors spread evenly over the sphere (a Fibonacci lattice)."""
+    turn = math.pi * (3 - math.sqrt(5))
+    out = []
+    for i in range(n):
+        z = 1 - (2 * i + 1) / n
+        r = math.sqrt(1 - z * z)
+        out.append(Vector((r * math.cos(turn * i), r * math.sin(turn * i), z)))
+    return out
+
+
+def _shut_in(point, tree, owners):
+    """Names of the objects that shut `point` in: every ray from it hits the meshes in `tree`, so no light gets
+    out (empty when one escapes). `owners` maps a polygon index in the tree to its object's name. A ray test, not
+    a ray-crossing count: kit props join overlapping solids, whose internal faces make crossing parity wrong."""
+    names = set()
+    for d in _sphere(ESCAPE_RAYS):
+        loc, _n, index, _dist = tree.ray_cast(Vector(point), d)
+        if loc is None:
+            return []
+        names.add(owners[index])
+    return sorted(names)
 
 
 def _fmt(v):
@@ -788,7 +843,7 @@ def check(prop_id, spec=None):
     with its pivot within 5 mm, triangle budget (5000 small, 250000 room_shell, else 20000), material slots
     named in materials.json, emissive materials alone on their object, UVs on textured objects, every part and
     the body owning COL_ boxes, COL_ boxes covering no other clickable part's centre nor an anchored item, light
-    positions not inside a shadow-casting mesh, and nothing outside the root."""
+    positions not shut in by shadow-casting meshes (some ray from each gets out), and nothing outside the root."""
     source = spec if spec is not None else props()
     key = spec_key(prop_id)
     if key not in source:
@@ -910,12 +965,19 @@ def check(prop_id, spec=None):
     if lights:
         casting = [o for o in meshes
                    if all(m is None or m.name not in tbl or tbl[m.name]["shadows"] for m in o.data.materials)]
-        blockers = [(o, w, polys) for o, w, _, polys in _evaluated(casting, with_polys=True)]
+        verts, polys, owners = [], [], []
+        for o, w, _, ps in _evaluated(casting, with_polys=True):
+            base = len(verts)
+            verts += [Vector(v) for v in w]
+            polys += [tuple(base + i for i in p) for p in ps]
+            owners += [o.name] * len(ps)
+        tree = BVHTree.FromPolygons(verts, polys) if polys else None
         for k, light in enumerate(lights):
-            for o, w, polys in blockers:
-                if _enclosed(to_blender(light), w, polys):
-                    problems.append(f"light {k} at {_fmt(light)} (Unity frame) is inside '{o.name}', which casts "
-                                    f"shadows; keep the lamp's light position free")
+            names = _shut_in(to_blender(light), tree, owners) if tree else []
+            if names:
+                problems.append(f"light {k} at {_fmt(light)} (Unity frame) is shut in by shadow-casting "
+                                f"{', '.join(repr(n) for n in names)}: no ray from it gets out; keep the lamp's light "
+                                f"position open")
     return problems
 
 

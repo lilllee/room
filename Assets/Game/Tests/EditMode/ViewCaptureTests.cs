@@ -46,13 +46,29 @@ namespace Workshop.Tests
         }
 
         [Test]
+        public void Capture_AddsTheCodeShot_TheSafeWithItsDialsTurnedToTheCode()
+        {
+            RoomBuilder.Build(new RoomBuilder.Options(ArtRoot, ScenePath));
+
+            ViewCapture.Capture(ScenePath, OutDir, 320, 180);
+
+            string safe = Path.Combine(OutDir, "zoom_safe.png");
+            string code = Path.Combine(OutDir, ViewCapture.CodeShot + ".png");
+            Assert.AreEqual("zoom_safe_code", ViewCapture.CodeShot);
+            FileAssert.Exists(code, "every capture run includes the safe with its dials at the code");
+            CollectionAssert.AreNotEqual(File.ReadAllBytes(safe), File.ReadAllBytes(code),
+                "the code shot shows the dials turned to the code (▲ ● ■ ★), unlike the plain safe view (all ★)");
+        }
+
+        [Test]
         public void Capture_AddsTheOpenShots_EachContainerCloseUpWithItsPuzzleSolved_AndTheDoorOpen()
         {
             CollectionAssert.AreEquivalent(
-                new[] { "zoom_shelf_open", "zoom_desk_open", "zoom_clock_open", "zoom_safe_open", "wall_n_door_open" },
+                new[] { "zoom_shelf_open", "zoom_desk_open", "zoom_clock_open", "zoom_safe_open", "zoom_painting_open",
+                        "wall_n_door_open" },
                 ViewCapture.OpenShots.Select(s => s.Shot),
-                "the bookshelf panel, drawer, clock case and safe each get an open shot, and the north wall shows the door " +
-                "swung open as the ending does");
+                "the bookshelf panel, drawer, clock case and safe each get an open shot, the painting shows its lens with " +
+                "'10:15' as the magnifier reveals it, and the north wall shows the door swung open as the ending does");
             RoomBuilder.Build(new RoomBuilder.Options(ArtRoot, ScenePath));
 
             ViewCapture.Capture(ScenePath, OutDir, 320, 180);

@@ -25,10 +25,12 @@ namespace Workshop.Tests
         [TearDown]
         public void TearDown() => AssetDatabase.DeleteAsset(Temp);
 
-        static string Row(string name, bool maps = false, bool transparent = false, string normal = "", float alpha = 0.2f) =>
+        static string Row(string name, bool maps = false, bool transparent = false, string normal = "", float alpha = 0.2f,
+            bool decal = false, bool dustFilm = false) =>
             "{\"name\":\"" + name + "\",\"color\":[0.5,0.5,0.5],\"metallic\":0.35,\"smoothness\":0.55,\"maps\":" +
             (maps ? "true" : "false") + ",\"emission\":[0,0,0],\"shadows\":true,\"transparent\":" +
             (transparent ? "true,\"alpha\":" + alpha.ToString(System.Globalization.CultureInfo.InvariantCulture) : "false") +
+            (decal ? ",\"decal\":true" : "") + (dustFilm ? ",\"dust_film\":true" : "") +
             ",\"texture\":\"\",\"cutout\":false,\"normal\":\"" + normal + "\"}";
 
         static void WriteTable(params string[] rows) =>
@@ -80,7 +82,7 @@ namespace Workshop.Tests
         static string FullTable() =>
             "{\"materials\":[" + string.Join(",",
                 Row("walnut", maps: true), Row("brass"), Row("clear_glass", transparent: true),
-                Row("aging", maps: true, transparent: true, alpha: 1f),
+                Row("aging", maps: true, transparent: true, alpha: 1f, decal: true),
                 Row("bulb").Replace("\"emission\":[0,0,0]", "\"emission\":[1.5,0.9,0.4]"),
                 Row("symbol_star").Replace("\"texture\":\"\"", "\"texture\":\"symbol_star\"")
                     .Replace("\"cutout\":false", "\"cutout\":true,\"emission_map\":true"),
@@ -261,14 +263,14 @@ namespace Workshop.Tests
         }
 
         /// <summary>
-        /// A transparent entry with maps is a decal (grime, wear, stains laid over a surface): the baked albedo's alpha is
-        /// its coverage, its smoothness is the table's, and all of its shading (highlight included) fades with the
-        /// coverage, so a decal's transparent margin leaves the surface under it untouched.
+        /// An entry marked "decal" (grime, wear, stains laid over a surface): the baked albedo's alpha is its coverage,
+        /// its smoothness is the table's, and all of its shading (highlight included) fades with the coverage, so a
+        /// decal's transparent margin leaves the surface under it untouched.
         /// </summary>
         [Test]
-        public void Apply_TransparentWithMaps_IsADecal()
+        public void Apply_Decal_TakesCoverageFromItsAlbedoAlpha()
         {
-            WriteTable(Row("aging", maps: true, transparent: true, alpha: 1f));
+            WriteTable(Row("aging", maps: true, transparent: true, alpha: 1f, decal: true));
             WritePng($"{KitDir}/aging_albedo.png");
             ApplyOverExisting();
             var mat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/aging.mat");
@@ -278,8 +280,120 @@ namespace Workshop.Tests
             Assert.IsFalse(mat.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"));
             Assert.AreEqual(0f, mat.GetFloat("_BlendModePreserveSpecular"));
             Assert.IsFalse(mat.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"), "a decal's highlight fades with its coverage");
-            Assert.AreEqual(3000, mat.renderQueue);
             Assert.IsNull(mat.GetTexture("_BumpMap"), "a decal without a baked normal keeps the surface's own");
+        }
+
+        /// <summary>A transparent textured entry is a decal only when the table says so: without the mark (a frosted or
+        /// painted glass to come) it is glass and keeps its highlight.</summary>
+        [Test]
+        public void Apply_TransparentWithMaps_WithoutTheDecalMark_IsGlass()
+        {
+            WriteTable(Row("frosted", maps: true, transparent: true, alpha: 0.3f));
+            WritePng($"{KitDir}/frosted_albedo.png");
+            ApplyOverExisting();
+            var mat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/frosted.mat");
+            Assert.AreEqual(1f, mat.GetFloat("_BlendModePreserveSpecular"));
+            Assert.IsTrue(mat.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"), "glass keeps its highlight");
+        }
+
+        /// <summary>Decals draw before the room's glass. Both are transparent, sorted back to front by their bounds'
+        /// centres, and a wall-sized decal's centre can be nearer the camera than a jar or a pane in front of it: drawn
+        /// after the glass (which writes no depth), the decal would paint over it.</summary>
+        [Test]
+        public void Apply_Decal_DrawsBeforeGlass()
+        {
+            WriteTable(Row("aging", maps: true, transparent: true, alpha: 1f, decal: true), Row("clear_glass", transparent: true));
+            WritePng($"{KitDir}/aging_albedo.png");
+            ApplyOverExisting();
+            var decal = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/aging.mat");
+            var glass = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/clear_glass.mat");
+            UrpValidate(decal);
+            Assert.Less(decal.renderQueue, glass.renderQueue);
+            Assert.Greater(decal.renderQueue, (int)UnityEngine.Rendering.RenderQueue.GeometryLast, "still drawn as a transparent");
+        }
+
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public void Apply_Decal_MustBeTransparentAndBaked(bool maps, bool transparent)
+        {
+            WriteTable(Row("aging", maps: maps, transparent: transparent, alpha: 1f, decal: true));
+            Assert.Throws<System.InvalidOperationException>(() => MaterialKit.Apply(TablePath, KitDir, MatDir));
+        }
+
+        /// <summary>The table is checked whole before any material is written: a bad entry leaves every .mat as it was,
+        /// not half the kit rewritten.</summary>
+        [Test]
+        public void Apply_InvalidTable_WritesNothing()
+        {
+            WriteTable(Row("cream"));
+            MaterialKit.Apply(TablePath, KitDir, MatDir);
+            WriteTable(Row("cream").Replace("[0.5,0.5,0.5]", "[0.9,0.1,0.1]"),
+                Row("clear_glass", transparent: true).Replace(",\"alpha\":0.2", ""));
+            Assert.Throws<System.InvalidOperationException>(() => MaterialKit.Apply(TablePath, KitDir, MatDir));
+            Assert.AreEqual(0.5f, AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/cream.mat").GetColor("_BaseColor").r, 1e-4f,
+                "cream, before the bad entry, was not rewritten");
+            Assert.IsNull(AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/clear_glass.mat"));
+        }
+
+        /// <summary>Write reads three colour and three emission channels from every row. A row without them (or with fewer)
+        /// is a table error, found with the rest before any material is written, not an exception halfway through the
+        /// kit (R38).</summary>
+        [TestCase("\"color\":[0.5,0.5,0.5],", "")]
+        [TestCase("\"color\":[0.5,0.5,0.5]", "\"color\":[0.5,0.5]")]
+        [TestCase("\"emission\":[0,0,0],", "")]
+        [TestCase("\"emission\":[0,0,0]", "\"emission\":[0,0]")]
+        public void Apply_RowWithoutThreeChannels_WritesNothing(string field, string replacement)
+        {
+            WriteTable(Row("cream"));
+            MaterialKit.Apply(TablePath, KitDir, MatDir);
+            WriteTable(Row("cream").Replace("[0.5,0.5,0.5]", "[0.9,0.1,0.1]"), Row("walnut").Replace(field, replacement));
+            Assert.Throws<System.InvalidOperationException>(() => MaterialKit.Apply(TablePath, KitDir, MatDir));
+            Assert.AreEqual(0.5f, AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/cream.mat").GetColor("_BaseColor").r, 1e-4f,
+                "cream, before the bad row, was not rewritten");
+            Assert.IsNull(AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/walnut.mat"));
+        }
+
+        /// <summary>
+        /// An entry marked "dust_film" (the gear jar's old glass) draws with Workshop/DustyGlass: URP Lit's forward pass,
+        /// its film thickening toward grazing angles. It is written like any glass (URP Lit's properties, the table's
+        /// alpha, the highlight at full strength, the transparent queue); a material written as Lit before is switched
+        /// over, and glass without the mark stays Lit.
+        /// </summary>
+        [Test]
+        public void Apply_DustFilm_DrawsWithTheDustyGlassShader()
+        {
+            WriteTable(Row("sooty_glass", transparent: true, alpha: 0.25f));
+            MaterialKit.Apply(TablePath, KitDir, MatDir);
+            WriteTable(Row("sooty_glass", transparent: true, alpha: 0.25f, dustFilm: true), Row("clear_glass", transparent: true));
+            ApplyOverExisting();
+            var mat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/sooty_glass.mat");
+            Assert.AreEqual("Workshop/DustyGlass", mat.shader.name);
+            Assert.AreEqual(0.25f, mat.GetColor("_BaseColor").a, 1e-4f);
+            Assert.IsTrue(mat.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"), "the highlight is not scaled by alpha");
+            Assert.IsTrue(mat.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+            Assert.GreaterOrEqual(mat.renderQueue, (int)UnityEngine.Rendering.RenderQueue.Transparent);
+            Assert.AreEqual("Universal Render Pipeline/Lit",
+                AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/clear_glass.mat").shader.name);
+        }
+
+        /// <summary>A dust film lies on glass: an opaque entry or a decal marked "dust_film" is a table error.</summary>
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        public void Apply_DustFilm_IsOnGlassOnly(bool transparent, bool decal)
+        {
+            WriteTable(Row("film", maps: decal, transparent: transparent, alpha: 0.25f, decal: decal, dustFilm: true));
+            Assert.Throws<System.InvalidOperationException>(() => MaterialKit.Apply(TablePath, KitDir, MatDir));
+        }
+
+        /// <summary>The dust film's shader compiles for this editor's graphics API, without errors.</summary>
+        [Test]
+        public void DustyGlassShader_Compiles()
+        {
+            var shader = Shader.Find("Workshop/DustyGlass");
+            Assert.IsNotNull(shader);
+            Assert.IsFalse(ShaderUtil.ShaderHasError(shader),
+                string.Join("; ", ShaderUtil.GetShaderMessages(shader).Select(m => m.message)));
+            Assert.IsTrue(shader.isSupported);
         }
 
         /// <summary>A surface that gives light (bulb, lantern glass, the dawn glow) takes no shadows: the light sits
@@ -297,14 +411,16 @@ namespace Workshop.Tests
         }
 
         /// <summary>
-        /// The dawn glow (window board gaps, the open doorway) is light only: a black base colour, so room lights and
-        /// their shadows add nothing to it (the sconce threw the door keep's shadow across the doorway), and an
-        /// emission below 1 in every channel, so the tonemapped glow keeps its tint instead of clipping.
+        /// The dawn glow (window board gaps) and the doorway's daylight (the open doorway) are light only: a black base
+        /// colour, so room lights and their shadows add nothing to them (the sconce threw the door keep's shadow across
+        /// the doorway), and an emission below 1 in every channel, so the tonemapped glow keeps its tint instead of
+        /// clipping.
         /// </summary>
-        [Test]
-        public void Table_DawnGlow_IsEmissionOnly_AndBelowClipping()
+        [TestCase("dawn_glow")]
+        [TestCase("dawn_doorway")]
+        public void Table_DawnGlow_IsEmissionOnly_AndBelowClipping(string name)
         {
-            var glow = MaterialKit.Load()["dawn_glow"];
+            var glow = MaterialKit.Load()[name];
             Assert.AreEqual(new[] { 0f, 0f, 0f }, glow.color);
             Assert.IsTrue(glow.emission.All(c => c > 0f && c < 1f), string.Join(", ", glow.emission));
         }

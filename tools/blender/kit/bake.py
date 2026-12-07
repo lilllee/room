@@ -12,6 +12,9 @@ noise in the FFT domain (integer frequencies only), warps sample with wrap-aroun
 wrap-around, so the maps tile without seams. Each albedo is graded in linear light so its mean equals the table
 colour (Unity draws it under a white _BaseColor), and its alpha's mean equals the table smoothness.
 
+It also writes the emission maps in ONCE (kit/<name>.png, mapped once over a quad rather than tiled): the open
+doorway's daylight, dawn_doorway.
+
 --sheets also writes tools/blender/out/bake/<name>_tiled.png (2x2 tiles) and <name>_lit.png (an EEVEE render of a
 2x2-tiled plane lit from behind, so gloss and normal show in the reflection) for review.
 """
@@ -666,19 +669,21 @@ def brass(T, e):
 
 def steel(T, e):
     """Hand-tool steel (hammer head, pliers, saw frame, screwdriver and file blades): forged, then ground and
-    filed bright, and polished further where the hand holds it. Fine grinding lines along the part, cross-file
-    marks in patches, a grey-blue oxide bloom in patches of a few millimetres to a couple of centimetres, and
-    specks of rust where it has stood damp. Nothing broader than a couple of centimetres."""
+    filed bright, and polished further where the hand holds it. Fine grinding lines along the part dominate, with
+    cross-file marks in patches. Oxide is the exception, not a cover: a few soft grey-blue clouds a centimetre or
+    two across, where the steel stood damp and the hand seldom reaches, and sparse specks of rust, a little denser
+    in them. Nothing broader than a couple of centimetres."""
     n = T.n
     grind = T.noise(120, n / 2, slope=0.2, stretch=30, angle=0.0)
     filed = T.noise(80, n / 3, slope=0.3, stretch=12, angle=0.9) * smoothstep(0.3, 1.2, T.noise(25, 80, slope=0.8))
-    oxide = smoothstep(-0.2, 1.6, T.noise(25, 100, slope=1.0) + 0.3 * T.noise(80, 260, slope=0.5))
-    specks = np.clip(T.blur(T.impulses(0.0004 * (0.3 + oxide)), 0.8) * 4.0, 0, 1)
+    # Only the noise's rare peaks (a few % of the tile), with a wide soft rim: clouds, not blotches.
+    oxide = smoothstep(1.5, 2.9, T.noise(20, 70, slope=1.2) + 0.15 * T.noise(80, 260, slope=0.5))
+    specks = np.clip(T.blur(T.impulses(0.0001 * (0.25 + 5 * oxide)), 0.8) * 4.0, 0, 1)
     lin = to_lin(e["color"])[None, None, :] * np.ones((n, n, 1))
-    lin *= (1 + 0.06 * grind + 0.04 * filed)[..., None]
-    lin = mix(lin, lin * np.array([0.62, 0.64, 0.70]), 0.8 * oxide)
-    lin = mix(lin, to_lin((0.32, 0.17, 0.09)), 0.8 * specks)
-    gloss = 0.04 * grind + 0.03 * filed - 0.12 * oxide - 0.3 * specks
+    lin *= (1 + 0.07 * grind + 0.04 * filed)[..., None]
+    lin = mix(lin, lin * np.array([0.70, 0.72, 0.78]), 0.7 * oxide)
+    lin = mix(lin, to_lin((0.32, 0.17, 0.09)), 0.7 * specks)
+    gloss = 0.04 * grind + 0.03 * filed - 0.10 * oxide - 0.3 * specks
     height = 0.000004 * grind + 0.000003 * filed - 0.00002 * specks
     return lin, gloss, height
 
@@ -1041,15 +1046,15 @@ def over(rgb, alpha, colour, cover):
 
 
 def _top(S):
-    """Under the cornice: lamp smoke and dust settle on the upper wall, a yellow-brown browning thickest at the
-    cornice, its lower limit wandering; mottled where the air ran."""
+    """Under the cornice: lamp smoke and dust settle on the upper wall, a smoky yellow-brown browning, full under the
+    cornice and fading down the upper wall to a wandering lower limit; mottled where the air ran."""
     t = S.y / S.h_m
-    limit = 0.04 + 0.25 * (0.5 + 0.5 * np.tanh(S.noise(3.0, 0.4, slope=1.0)))
-    fade = np.clip((t - limit) / np.maximum(1 - limit, 0.05), 0, 1) ** 1.25
-    mottle = 0.75 + 0.25 * np.tanh(S.noise(0.6, 0.04, slope=0.9))
-    cover = 0.6 * fade * mottle
+    limit = 0.03 + 0.2 * (0.5 + 0.5 * np.tanh(S.noise(3.0, 0.4, slope=1.0)))
+    fade = np.clip((t - limit) / np.maximum(0.75 * (1 - limit), 0.05), 0, 1) ** 0.85
+    mottle = 0.82 + 0.18 * np.tanh(S.noise(0.6, 0.04, slope=0.9))
+    cover = 0.64 * fade * mottle
     tone = 0.5 + 0.5 * np.tanh(S.noise(4.0, 0.5, slope=1.0))
-    colour = to_lin((0.24, 0.18, 0.10)) + (to_lin((0.36, 0.26, 0.12)) - to_lin((0.24, 0.18, 0.10))) * tone[..., None]
+    colour = to_lin((0.17, 0.13, 0.08)) + (to_lin((0.27, 0.20, 0.10)) - to_lin((0.17, 0.13, 0.08))) * tone[..., None]
     return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), colour, cover)
 
 
@@ -1057,24 +1062,24 @@ def _low(S):
     """Above the dado rail: the line where hands, chair backs and shoulders have rubbed for years, darkest just
     above the rail, with wider smudges here and there."""
     rng = S.rng
-    band = 0.3 * np.exp(-S.y / (0.07 * (1 + 0.35 * np.tanh(S.noise(2.0, 0.3)))))
+    band = 0.62 * np.exp(-S.y / (0.09 * (1 + 0.35 * np.tanh(S.noise(2.0, 0.3)))))
     smudge = np.zeros((S.h, S.w))
     for _ in range(int(S.w_m * 1.2)):
         cx, cy = rng.uniform(0, S.w_m), rng.uniform(0.02, 0.16)
         rx, ry = rng.uniform(0.08, 0.3), rng.uniform(0.03, 0.12)
-        smudge = np.maximum(smudge, rng.uniform(0.06, 0.14) * np.exp(-((S.x - cx) / rx) ** 2 - ((S.y - cy) / ry) ** 2))
-    cover = (band + smudge) * (0.75 + 0.25 * np.tanh(S.noise(0.4, 0.03, slope=0.8)))
-    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.17, 0.13, 0.09), cover)
+        smudge = np.maximum(smudge, rng.uniform(0.14, 0.28) * np.exp(-((S.x - cx) / rx) ** 2 - ((S.y - cy) / ry) ** 2))
+    cover = np.minimum(band + smudge, 0.64) * (0.82 + 0.18 * np.tanh(S.noise(0.4, 0.03, slope=0.8)))
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.13, 0.10, 0.075), cover)
 
 
 def _corner(S):
-    """A room corner (x = 0 at the corner): dust and smoke gather where two walls meet, a few centimetres wide,
-    heaviest under the cornice and just above the dado rail."""
-    width = 0.06 + 0.05 * (0.5 + 0.5 * np.tanh(S.noise(1.0, 0.15, slope=1.0, stretch=4, angle=math.pi / 2)))
-    weight = 0.55 + 0.45 * smoothstep(S.h_m - 0.45, S.h_m, S.y) + 0.25 * (1 - smoothstep(0, 0.25, S.y))
-    cover = 0.5 * np.exp(-S.x / width) * weight * (0.75 + 0.25 * np.tanh(S.noise(0.3, 0.02, slope=0.8)))
-    cover *= 1 - smoothstep(0.75 * S.w_m, S.w_m, S.x)
-    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.17, 0.145, 0.115), cover)
+    """A room corner (x = 0 at the corner): dust and smoke gather where two walls meet, darkest in the corner and
+    fading softly over a hand's width, heaviest just above the dado rail and under the cornice."""
+    width = 0.11 + 0.07 * (0.5 + 0.5 * np.tanh(S.noise(1.0, 0.15, slope=1.0, stretch=4, angle=math.pi / 2)))
+    weight = 0.9 + 0.1 * smoothstep(S.h_m - 0.45, S.h_m, S.y) + 0.25 * (1 - smoothstep(0, 0.3, S.y))
+    cover = 0.64 * np.exp(-S.x / width) * weight * (0.82 + 0.18 * np.tanh(S.noise(0.3, 0.02, slope=0.8)))
+    cover = np.minimum(cover, 0.64) * (1 - smoothstep(0.75 * S.w_m, S.w_m, S.x))
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.12, 0.10, 0.08), cover)
 
 
 def _plume(S):
@@ -1099,14 +1104,16 @@ def _ceiling_soot(S):
 
 
 def _skirting(S):
-    """The skirting's face (y = 0 on the floor): black heel and furniture scuffs, mostly low and along the board,
-    pale scrapes where the dark finish is chipped to the wood, and grime thickest at the floor."""
+    """The skirting's face (y = 0 on the floor): grime darker than the dark walnut, a dull film over the whole board,
+    thickest at the floor; black heel and furniture scuffs, mostly low and along it; dull scrapes where the finish
+    is rubbed through. (Pale scrapes to the wood lightened the board: the aged skirting read brighter than a clean
+    one.)"""
     rng = S.rng
     sx, sy = S.mm_px(1.0)
-    rgb, alpha = over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.11, 0.09, 0.07),
-                      0.10 * np.exp(-S.y / 0.03) * (0.7 + 0.3 * np.tanh(S.noise(0.5, 0.03))))
-    for colour, count, length, thick, opacity in (((0.05, 0.045, 0.04), 70, (20, 90), (1.5, 5), (0.15, 0.45)),
-                                                  ((0.40, 0.30, 0.20), 30, (8, 45), (0.6, 1.4), (0.3, 0.5))):
+    rgb, alpha = over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.06, 0.05, 0.045),
+                      (0.18 + 0.6 * np.exp(-S.y / 0.08)) * (0.8 + 0.2 * np.tanh(S.noise(0.5, 0.03))))
+    for colour, count, length, thick, opacity in (((0.05, 0.045, 0.04), 70, (20, 90), (1.5, 5), (0.35, 0.6)),
+                                                  ((0.16, 0.13, 0.10), 30, (8, 45), (0.6, 1.4), (0.25, 0.4))):
         layer = np.zeros((S.h, S.w))
         for _ in range(int(count * S.w_m / 6)):
             L, th = rng.uniform(*length), rng.uniform(*thick)
@@ -1117,22 +1124,22 @@ def _skirting(S):
             radii = [th / 2 * sy * f for f in (0.3, 0.9, 1.0, 0.8, 0.2)]
             stroke(layer, pts, radii, value=rng.uniform(*opacity))
         rgb, alpha = over(rgb, alpha, colour, layer)
-    return rgb, alpha
+    return rgb, np.minimum(alpha, 0.62)       # where scuffs cross, they stay a scuff, not a patch of paint
 
 
 def _floor_edge(S):
-    """The floor along the skirting (y = 0 at the skirting): grey dust packed against it, a few centimetres wide,
-    gathering in fluff here and there."""
+    """The floor along the skirting (y = 0 at the skirting): dirt and dust packed against it, darker than the boards,
+    a few centimetres wide, gathering in fluff here and there."""
     rng = S.rng
-    reach = 0.032 * (1 + 0.5 * np.tanh(S.noise(1.0, 0.1)))
-    cover = 0.45 * np.exp(-S.y / reach)
+    reach = 0.045 * (1 + 0.5 * np.tanh(S.noise(1.0, 0.1)))
+    cover = 0.55 * np.exp(-S.y / reach)
     fluff = np.zeros((S.h, S.w))
     for _ in range(int(S.w_m * 3)):
         cx, cy = rng.uniform(0, S.w_m), rng.uniform(0.0, 0.025)
         r = rng.uniform(0.006, 0.02)
         fluff = np.maximum(fluff, rng.uniform(0.15, 0.35) * np.exp(-((S.x - cx) ** 2 + (S.y - cy) ** 2) / r ** 2))
-    cover = np.minimum(cover + fluff, 0.5) * (0.8 + 0.2 * np.tanh(S.noise(0.2, 0.01, slope=0.8)))
-    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.27, 0.25, 0.22), cover)
+    cover = np.minimum(cover + fluff, 0.62) * (0.8 + 0.2 * np.tanh(S.noise(0.2, 0.01, slope=0.8)))
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.16, 0.14, 0.12), cover)
 
 
 def _wear(S):
@@ -1140,9 +1147,9 @@ def _wear(S):
     paler, greyer and duller, in streaks along the boards (x); the patch fades out over its last third."""
     d = np.hypot((S.x - S.w_m / 2) / (S.w_m / 2), (S.y - S.h_m / 2) / (S.h_m / 2))
     d = d * (1 + 0.12 * S.noise(0.8, 0.1, slope=1.0))
-    streaks = 0.65 + 0.35 * np.tanh(S.noise(1.0, 0.01, slope=0.5, stretch=10))
-    cover = 0.36 * smoothstep(1.0, 0.35, d) * streaks
-    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.33, 0.265, 0.19), cover)
+    streaks = 0.7 + 0.3 * np.tanh(S.noise(1.0, 0.01, slope=0.5, stretch=10))
+    cover = 0.6 * smoothstep(1.0, 0.3, d) * streaks
+    return over(np.zeros((S.h, S.w, 3)), np.zeros((S.h, S.w)), (0.36, 0.295, 0.22), cover)
 
 
 def _oil(S):
@@ -1193,6 +1200,25 @@ def leather_height(T):
     return 0.00006 * pebble - 0.00007 * crease - 0.00004 * wrinkles + 0.000004 * T.noise(100, T.n / 2, 0.2)
 
 
+# The doorway's daylight in linear light, from the threshold (0) up to the head (1): warm where the dawn lies on the
+# ground outside, paling through the horizon, a cooler and dimmer sky above.
+DAWN_DOORWAY = [(0.0, (0.96, 0.91, 0.82)), (0.15, (0.93, 0.91, 0.88)), (0.45, (0.74, 0.78, 0.87)),
+                (1.0, (0.42, 0.49, 0.66))]
+DAWN_DOORWAY_SIZE = (128, 256)       # w, h px over the 0.98 x 2.07 m opening
+
+
+def dawn_doorway(rng):
+    """The open doorway's daylight (materials.json dawn_doorway, mapped once over door.py's doorway_glow, V = 0 at
+    the threshold): the DAWN_DOORWAY ramp, 12 % darker toward each jamb, whose reveal the light passes. 8-bit sRGB
+    rows bottom to top, dithered against banding; the material's emission colour scales it, so nothing clips."""
+    w, h = DAWN_DOORWAY_SIZE
+    v = (np.arange(h) + 0.5) / h
+    u = (np.arange(w) + 0.5) / w
+    edge = 0.88 + 0.12 * smoothstep(0.0, 0.2, np.minimum(u, 1 - u))
+    lin = ramp(v, DAWN_DOORWAY)[:, None, :] * edge[None, :, None]
+    return quantize(to_srgb(lin), rng)
+
+
 GENERATORS = {"walnut": walnut, "dark_walnut": dark_walnut, "ebony": ebony, "floor": floor,
               "wallpaper": wallpaper, "ceiling": ceiling, "brass": brass, "iron": iron, "paper": paper,
               "cream": cream, "coat": coat}
@@ -1200,6 +1226,8 @@ GENERATORS = {"walnut": walnut, "dark_walnut": dark_walnut, "ebony": ebony, "flo
 LATER = {"steel": steel, "felt": felt, "note": note, "jar_label": jar_label, "aging": aging}
 SEEDS = {name: 1879 + i for i, name in enumerate(sorted(GENERATORS) + [LEATHER] + list(LATER))}
 GENERATORS.update(LATER)
+# Emission maps written whole to kit/<name>.png (materials.json "texture": "kit/<name>"), not tiles.
+ONCE = {"dawn_doorway": dawn_doorway}
 
 
 # ---------- files ----------
@@ -1244,6 +1272,13 @@ def quantize(x, rng):
 
 
 def bake(name, sheets=False):
+    if name in ONCE:
+        img = ONCE[name](np.random.default_rng(1879))
+        os.makedirs(kit.KIT_TEXTURES_DIR, exist_ok=True)
+        write_png(os.path.join(kit.KIT_TEXTURES_DIR, name + ".png"), img)
+        report = {"name": name, "size": list(img.shape[1::-1]), "max": int(img.max())}
+        print("baked", report)
+        return report
     entry = kit.table()[name] if name != LEATHER else None
     n = SIZES.get(name, 1024)
     metres = kit.DEFAULT_UV_METRES if entry is None else entry.get("uv_metres", kit.DEFAULT_UV_METRES)
@@ -1339,7 +1374,7 @@ def write_sheets(name):
 def main(argv):
     sheets = "--sheets" in argv
     names = [a for a in argv if not a.startswith("--")]
-    every = [e["name"] for e in kit.table().values() if e["maps"]] + [LEATHER]
+    every = [e["name"] for e in kit.table().values() if e["maps"]] + [LEATHER] + list(ONCE)
     for name in names or every:
         if name not in every:
             raise SystemExit(f"bake.py: '{name}' is not a maps entry (choose from {', '.join(every)})")

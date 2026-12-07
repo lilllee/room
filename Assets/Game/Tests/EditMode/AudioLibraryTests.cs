@@ -12,7 +12,13 @@ namespace Workshop.Tests
     {
         const string LibraryPath = "Assets/Game/Audio/AudioLibrary.asset";
 
+        /// <summary>The licence every Stable Audio sound carries, word for word (the plan's Global Constraints).</summary>
+        const string StabilityLicence =
+            "Stability AI Community License — free under USD 1M annual revenue; commercial use requires registration";
+
         static AudioLibrary Library() => AssetDatabase.LoadAssetAtPath<AudioLibrary>(LibraryPath);
+
+        static string CreditsPath => Path.Combine(AudioBuilder.Folder, "CREDITS.md");
 
         [Test]
         public void AllSfxEnumValues_HaveClip()
@@ -39,7 +45,7 @@ namespace Workshop.Tests
         [Test]
         public void Credits_ListEveryShippedSound()
         {
-            var path = Path.Combine(AudioBuilder.Folder, "CREDITS.md");
+            var path = CreditsPath;
             Assert.IsTrue(File.Exists(path), "missing " + path);
             var lines = File.ReadAllLines(path);
             var names = Enum.GetValues(typeof(Sfx)).Cast<Sfx>().Select(AudioBuilder.FileName)
@@ -52,6 +58,27 @@ namespace Workshop.Tests
                 StringAssert.Contains("model:", line, name);
                 StringAssert.Contains("licence:", line, name);
             }
+        }
+
+        /// <summary>A Stable Audio line's licence field is the plan's Stability wording exactly, not merely present.</summary>
+        [Test]
+        public void Credits_StableAudioSoundsCarryTheExactStabilityLicence()
+        {
+            var lines = File.ReadAllLines(CreditsPath).Where(l => l.StartsWith("- `") && l.Contains("model: Stable Audio")).ToArray();
+            Assert.IsNotEmpty(lines, "the shipped Stable Audio sounds");
+            foreach (var line in lines)
+                Assert.AreEqual(StabilityLicence, Licence(line), line.Substring(0, line.IndexOf('—')));
+        }
+
+        /// <summary>The text after "licence: " up to the next field ("; prompt: ") or the end of the line.</summary>
+        static string Licence(string line)
+        {
+            const string key = "; licence: ", next = "; prompt: ";
+            int start = line.IndexOf(key, StringComparison.Ordinal);
+            Assert.GreaterOrEqual(start, 0, "no licence field: " + line);
+            start += key.Length;
+            int end = line.IndexOf(next, start, StringComparison.Ordinal);
+            return end < 0 ? line.Substring(start) : line.Substring(start, end - start);
         }
     }
 }
