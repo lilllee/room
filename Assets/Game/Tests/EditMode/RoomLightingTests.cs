@@ -77,5 +77,33 @@ namespace Workshop.Tests
                 $"{maps} shadow maps of {slice}² from {string.Join(", ", casters.Select(l => l.name))} must fit a {atlas}² atlas");
             Assert.AreEqual(3, pipeline.FindProperty("m_SoftShadowQuality").intValue, "soft shadows filter at High");
         }
+
+        /// <summary>
+        /// One reflection probe gives the room's glossy surfaces, the glass above all, the room to reflect: without it
+        /// URP glass showed only the lights' highlights. RoomBuilder bakes it once (not realtime) into a cubemap asset,
+        /// small (128 px) and no brighter than what it captured, box-projected over the room's interior so a reflection
+        /// sits on the wall it comes from. A probe is not a light (spec §5.4).
+        /// </summary>
+        [Test]
+        public void ReflectionProbe_IsBaked_AndBoxProjectedOverTheRoom()
+        {
+            var probes = Object.FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None);
+            Assert.AreEqual(1, probes.Length, "one reflection probe");
+            var probe = probes[0];
+            Assert.AreNotEqual(UnityEngine.Rendering.ReflectionProbeMode.Realtime, probe.mode, "baked, not realtime");
+            Assert.IsNotNull(probe.texture, "its baked cubemap is assigned");
+            Assert.AreEqual(UnityEngine.Rendering.TextureDimension.Cube, probe.texture.dimension);
+            Assert.IsTrue(AssetDatabase.Contains(probe.texture), "the cubemap is an asset next to the scene");
+            Assert.AreEqual(128, probe.resolution);
+            Assert.LessOrEqual(probe.intensity, 1f);
+
+            Assert.IsTrue(probe.boxProjection, "box projection");
+            var pipeline = new SerializedObject(AssetDatabase.LoadMainAssetAtPath(RenderSetup.PipelinePath));
+            Assert.IsTrue(pipeline.FindProperty("m_ReflectionProbeBoxProjection").boolValue, "URP projects probes onto their box");
+            // The interior: walls at ±2.95 m, floor to ceiling 3 m (room_shell.py IN, CEILING).
+            var interior = new Bounds(new Vector3(0, 1.5f, 0), new Vector3(5.9f, 3f, 5.9f));
+            Assert.That(Vector3.Distance(probe.bounds.min, interior.min), Is.LessThan(0.05f), $"box {probe.bounds} spans the room {interior}");
+            Assert.That(Vector3.Distance(probe.bounds.max, interior.max), Is.LessThan(0.05f), $"box {probe.bounds} spans the room {interior}");
+        }
     }
 }

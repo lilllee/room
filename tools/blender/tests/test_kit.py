@@ -340,17 +340,16 @@ class TableTests(unittest.TestCase):
             if e["transparent"]:
                 self.assertTrue(0 < e.get("alpha", 0) <= 1, e["name"])
 
-    def test_clear_glass_is_clear(self):
-        """No white fill: the diffuse light the glass adds (alpha x (1 - metallic) x colour) stays under 4 % (the milky
-        glass added 17 %), a faint glaze that keeps the jar's outline; the room
-        has no reflection probe, so the lights' highlights show the glass, and the metallic share strengthens them
-        (F0 = lerp(0.04, colour, metallic) at least 0.1)."""
+    def test_clear_glass_is_physical(self):
+        """Glass as glass is: not metallic (F0 0.04; the metallic share stood in for the reflections the room lacked,
+        tinting and strengthening every light's highlight), near-neutral, very smooth, and clear: a faint glaze (alpha
+        about 0.1). The room's reflection probe (RoomBuilder) shows the glass through its reflections and Fresnel rim."""
         g = kit.table()["clear_glass"]
-        self.assertLessEqual(g["alpha"], 0.2)
-        self.assertLess(g["alpha"] * (1 - g["metallic"]) * max(g["color"]), 0.04)
-        f0 = 0.04 * (1 - g["metallic"]) + g["metallic"] * min(g["color"])
-        self.assertGreaterEqual(f0, 0.1)
-        self.assertGreaterEqual(g["smoothness"], 0.85)
+        self.assertEqual(g["metallic"], 0)
+        self.assertGreaterEqual(g["smoothness"], 0.93)
+        self.assertLessEqual(g["alpha"], 0.12)
+        self.assertLess(max(g["color"]) - min(g["color"]), 0.06, "near-neutral")
+        self.assertLess(g["alpha"] * max(g["color"]), 0.06, "no white fill (the milky glass added 0.17)")
 
     def test_a_decal_is_declared(self):
         """Only an entry marked "decal" is laid over a surface; a transparent textured entry without the mark (a future

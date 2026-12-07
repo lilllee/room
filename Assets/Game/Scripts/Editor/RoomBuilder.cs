@@ -56,9 +56,29 @@ namespace Workshop.EditorTools
             MaterialKit.Apply(MaterialKit.TablePath, MaterialKit.DefaultKitDir, $"{options.ArtRoot}/Materials");
 
             Directory.CreateDirectory(Path.GetDirectoryName(options.ScenePath));
+            // Last, so it reflects the room as built, materials included.
+            BakeReflection(options.ScenePath);
             EditorSceneManager.SaveScene(scene, options.ScenePath);
             AssetDatabase.SaveAssets();
             Debug.Log($"[Room] Built {options.ScenePath}");
+        }
+
+        /// <summary>The cubemap the room's reflection probe is baked into, next to the scene.</summary>
+        public static string ReflectionPath(string scenePath) =>
+            $"{Path.GetDirectoryName(scenePath)}/{Path.GetFileNameWithoutExtension(scenePath)}_Reflection.exr".Replace('\\', '/');
+
+        /// <summary>Renders the room's reflection probe into its cubemap asset and assigns it. A Custom probe holds its
+        /// cubemap itself; a Baked one takes it from the scene's lighting data, which only a full GI bake writes.</summary>
+        static void BakeReflection(string scenePath)
+        {
+            var probe = UnityEngine.Object.FindFirstObjectByType<ReflectionProbe>();
+            string path = ReflectionPath(scenePath);
+            // Twice: in a fresh editor the first face rendered (+X) comes out wrong (no green, a fifth of its light),
+            // the same first-render state ViewCapture discards a frame for.
+            for (int pass = 0; pass < 2; pass++)
+                if (!Lightmapping.BakeReflectionProbe(probe, path))
+                    throw new InvalidOperationException($"[Room] could not bake the reflection probe to {path}");
+            probe.customBakedTexture = AssetDatabase.LoadAssetAtPath<Texture>(path);
         }
 
         sealed class Builder
@@ -402,6 +422,31 @@ namespace Workshop.EditorTools
                 // A picture light over the shelf: the books' emblems must be readable from the close-up.
                 var shelfLight = Spot("ShelfLamp", east, new Vector3(0, 2.75f, -1.3f), new Color(1f, 0.82f, 0.62f), 3.5f, 6f, 60f);
                 shelfLight.transform.LookAt(east.TransformPoint(new Vector3(0, 1.05f, -0.2f)));
+                Reflections();
+            }
+
+            /// <summary>
+            /// One reflection probe (not a light, so within spec §5.4): without it glossy surfaces reflect nothing and URP
+            /// glass shows only the lights' highlights. Box-projected over the
+            /// interior, walls at ±2.95 m and floor to ceiling 3 m (room_shell.py IN, CEILING), so each reflection sits on
+            /// the wall it comes from; captured from the middle of the room at eye height; 128 px, as the room is dim
+            /// and the glossiest surfaces are small. Build bakes it once the room is complete (BakeReflection).
+            /// </summary>
+            static void Reflections()
+            {
+                var probe = new GameObject("ReflectionProbe").AddComponent<ReflectionProbe>();
+                probe.transform.position = new Vector3(0, 1.5f, 0);
+                probe.mode = ReflectionProbeMode.Custom;
+                probe.renderDynamicObjects = true;      // nothing in the generated room is marked static
+                probe.resolution = 128;
+                probe.hdr = true;
+                probe.boxProjection = true;
+                probe.center = Vector3.zero;
+                probe.size = new Vector3(5.9f, 3f, 5.9f);
+                probe.blendDistance = 0f;
+                probe.intensity = 1f;
+                probe.clearFlags = ReflectionProbeClearFlags.SolidColor;
+                probe.backgroundColor = Color.black;
             }
 
             static Light Point(string name, Transform parent, Vector3 position, Color color, float intensity, float range,
